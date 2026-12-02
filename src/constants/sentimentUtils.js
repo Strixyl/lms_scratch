@@ -4,6 +4,7 @@ import {
   RATING_SCORES,
   SATISFACTION_SCALE,
   STOPWORDS,
+  CONTROLLED_LEXICON,
 } from './sentimentConstants';
 
 // rating formatter
@@ -91,6 +92,28 @@ export const buildTermFrequencies = (pool) => {
   return { freq, displayMap, sentimentCounts };
 };
 
+// detect a specific lexicon topic from comment text so UI doesn't duplicate category name
+export const detectLexiconTopic = (message, preferredCategory = '') => {
+  if (!message || typeof message !== 'string') return null;
+  const msgLower = message.toLowerCase();
+  const entries = Object.entries(CONTROLLED_LEXICON);
+  // prioritize preferred category first
+  entries.sort((a, b) => (a[0] === preferredCategory ? -1 : b[0] === preferredCategory ? 1 : 0));
+
+  for (const [, topics] of entries) {
+    for (const [topicName, synonyms] of Object.entries(topics)) {
+      for (const syn of synonyms) {
+        const escaped = syn.toLowerCase().replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+        const regex = new RegExp(`(^|[^a-zA-Z0-9])${escaped}([^a-zA-Z0-9]|$)`, 'i');
+        if (regex.test(msgLower)) {
+          return topicName;
+        }
+      }
+    }
+  }
+  return null;
+};
+
 // score comments with roberta confidence
 export const scoreCommentsWithRoBERTa = (commentsPool) => {
   if (!commentsPool || commentsPool.length === 0) return [];
@@ -103,8 +126,8 @@ export const scoreCommentsWithRoBERTa = (commentsPool) => {
         confidencePct: '0.0',
         blendedScore: 0,
         termScore: 0,
-        primaryTopic: 'General Feedback',
-        topTerm: 'general',
+        primaryTopic: null,
+        topTerm: null,
       };
     }
 
@@ -115,6 +138,7 @@ export const scoreCommentsWithRoBERTa = (commentsPool) => {
     // clamp confidence between 0 and 1
     const confidence = Math.min(Math.max(rawScore, 0), 1);
     const confidencePct = (confidence * 100).toFixed(1);
+    const matchedTopic = detectLexiconTopic(commentObj.Message, commentObj.Category);
 
     return {
       ...commentObj,
@@ -123,8 +147,8 @@ export const scoreCommentsWithRoBERTa = (commentsPool) => {
       // fallback fields for ui
       blendedScore: Number(confidencePct),
       termScore: Number(confidencePct),
-      primaryTopic: commentObj.Category || 'General Feedback',
-      topTerm: (commentObj.Category || 'general').toLowerCase(),
+      primaryTopic: matchedTopic,
+      topTerm: matchedTopic ? matchedTopic.toLowerCase() : null,
     };
   });
 };

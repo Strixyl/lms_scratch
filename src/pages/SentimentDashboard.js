@@ -8,7 +8,9 @@ import {
   Dialog, DialogTitle, DialogContent, DialogActions, Avatar, Chip,
   TableSortLabel, Snackbar, Alert, Tooltip,
   Checkbox, ToggleButton, ToggleButtonGroup, IconButton,
-  Skeleton, Collapse, InputAdornment, Badge
+  Skeleton, Collapse, InputAdornment, Badge,
+  Menu, ListItemIcon, ListItemText, Divider,
+  Drawer, Pagination, LinearProgress
 } from '@mui/material';
 import {
   Print as PrintIcon,
@@ -37,6 +39,16 @@ import {
   ExpandLess as ExpandLessIcon,
   WarningAmber as WarningAmberIcon,
   OutlinedFlag,
+  Visibility as VisibilityIcon,
+  VisibilityOff as VisibilityOffIcon,
+  KeyboardArrowDown as KeyboardArrowDownIcon,
+  Refresh as RefreshIcon,
+  CheckCircleOutline as CheckCircleOutlineIcon,
+  Star as StarIcon,
+  Groups as GroupsIcon,
+  TableChart as TableChartIcon,
+  BarChart as BarChartIcon,
+  Assessment as AssessmentIcon,
 } from '@mui/icons-material';
 import {
   ResponsiveContainer,
@@ -79,6 +91,7 @@ import {
   LEXICON_TOPIC_ACTIONS,
   RECOMMENDATIONS,
   CATEGORY_KEYWORDS,
+  SURVEY_QUESTION_LABELS,
   cleanCollegeName,
 } from '../constants/sentimentConstants';
 
@@ -110,14 +123,14 @@ const MONTH_CODE_MAP = {
 
 const T = THEME;
 
-// custom rounded bar shape for recharts
-const renderPillBar = (props) => {
+// custom crisp rounded bar shape for recharts with selected-month highlight
+const renderCleanBar = (props) => {
   const { x, y, width, height, fill, stroke, strokeWidth, payload } = props;
   if (!height || Math.abs(height) < 0.5 || !width || width <= 0) return null;
 
   const actualY = height < 0 ? y + height : y;
   const actualHeight = Math.abs(height);
-  const r = Math.min(width / 2, actualHeight / 2);
+  const r = Math.min(5, width / 2, actualHeight / 2);
   const isSelected = payload?.isSelectedMonth;
 
   return (
@@ -129,17 +142,26 @@ const renderPillBar = (props) => {
       rx={r}
       ry={r}
       fill={fill}
-      stroke={isSelected ? '#0f172a' : stroke}
+      stroke={isSelected ? '#16324f' : stroke}
       strokeWidth={isSelected ? 2 : (strokeWidth || 0)}
       style={{
-        transition: 'all 0.2s ease',
+        transition: 'all 0.18s ease',
         cursor: 'pointer',
         filter: isSelected
-          ? 'drop-shadow(0 2px 5px rgba(0,0,0,0.22))'
-          : (strokeWidth > 1 ? 'drop-shadow(0 2px 4px rgba(0,0,0,0.12))' : 'none'),
+          ? 'drop-shadow(0 2px 6px rgba(22, 50, 79, 0.25))'
+          : 'none',
       }}
     />
   );
+};
+
+const RATING_TEXT_MAP = {
+  very_satisfied: { score: 5, label: 'Very Satisfied', color: '#107c41', bg: '#eafaf1', border: '#b7ebc9' },
+  satisfied: { score: 4, label: 'Satisfied', color: '#059669', bg: '#ecfdf5', border: '#a7f3d0' },
+  neutral: { score: 3, label: 'Neutral', color: '#475569', bg: '#f1f5f9', border: '#cbd5e1' },
+  dissatisfied: { score: 2, label: 'Dissatisfied', color: '#c2410c', bg: '#fff7ed', border: '#fed7aa' },
+  very_dissatisfied: { score: 1, label: 'Very Dissatisfied', color: '#be123c', bg: '#fff1f2', border: '#fecdd3' },
+  na: { score: null, label: 'N/A', color: '#64748b', bg: '#f8fafc', border: '#e2e8f0' },
 };
 
 function SentimentDashboard() {
@@ -180,8 +202,11 @@ function SentimentDashboard() {
 
   const [surveys, setSurveys] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [fetchError, setFetchError] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
   const [startDate, setStartDate] = useState('');
   const [endDate, setEndDate] = useState('');
+  const [activeDatePreset, setActiveDatePreset] = useState('');
   const [filterClientele, setFilterClientele] = useState('');
   const [filterCollege, setFilterCollege] = useState('');
   const [filterCourse, setFilterCourse] = useState('');
@@ -191,6 +216,7 @@ function SentimentDashboard() {
   const [filterQuarter, setFilterQuarter] = useState('All');
   const [filterMonth, setFilterMonth] = useState('All');
   const [page, setPage] = useState(0);
+  const [rowsPerPage, setRowsPerPage] = useState(ROWS_PER_PAGE);
 
   const availableCourses = useMemo(() => {
     if (filterCollege && COLLEGE_COURSES[filterCollege]) {
@@ -205,9 +231,7 @@ function SentimentDashboard() {
     setPage(0);
   };
 
-  // word cloud states and filters
-  const [, setWcSearch] = useState('');
-  const [, setWcSentimentFilter] = useState('All');
+  // word cloud selected keyword filter
   const [selectedWordFilter, setSelectedWordFilter] = useState('');
 
   const handleSelectWord = useCallback((wordText) => {
@@ -220,32 +244,47 @@ function SentimentDashboard() {
     setPage(0);
   }, []);
 
-  // search and sort states
+  // search, sort, drawer, export menu states
   const [sortField, setSortField] = useState('DateSubmitted');
   const [sortOrder, setSortOrder] = useState('desc');
   const [tableSearchQuery, setTableSearchQuery] = useState('');
   const [showAdvancedFilters, setShowAdvancedFilters] = useState(false);
+  const [exportMenuAnchor, setExportMenuAnchor] = useState(null);
+  const [inspectedReview, setInspectedReview] = useState(null);
 
   // batch selection and deletion states
   const [selectedRowIds, setSelectedRowIds] = useState([]);
   const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false);
   const [recordToDelete, setRecordToDelete] = useState(null);
   const [deleting, setDeleting] = useState(false);
-  const [snackbarMsg, setSnackbarMsg] = useState('');
+  const [snackbar, setSnackbar] = useState({ open: false, message: '', severity: 'info' });
 
-  // trend scale mode: percent (100%) or count (volume)
+  const showToast = useCallback((message, severity = 'info') => {
+    setSnackbar({ open: true, message, severity });
+  }, []);
+
+  // trend scale mode: percent (100% stacked) or count (grouped volume)
   const [trendScaleMode, setTrendScaleMode] = useState('percent');
 
-  // comments section active view tab ('all', 'positive', 'neutral', 'negative')
+  // comments section active view tab ('all', 'positive', 'negative')
   const [commentsView, setCommentsView] = useState('all');
 
-  // layout controls
+  // category breakdown card local view (auto-syncs with global filterCategory)
   const [sourceCategoryFilter, setSourceCategoryFilter] = useState('All Categories');
+
+  useEffect(() => {
+    if (filterCategory && ['Facilities', 'Staff', 'Collection'].includes(filterCategory)) {
+      setSourceCategoryFilter(filterCategory);
+    } else if (!filterCategory) {
+      setSourceCategoryFilter('All Categories');
+    }
+  }, [filterCategory]);
 
   const printRef = useRef();
 
-  const fetchSurveys = async () => {
+  const fetchSurveys = useCallback(async () => {
     setLoading(true);
+    setFetchError('');
     try {
       const response = await axios.get('http://localhost:5000/api/surveys');
       setSurveys(response.data || []);
@@ -253,16 +292,28 @@ function SentimentDashboard() {
       setSelectedRowIds([]);
     } catch (err) {
       console.error('Error fetching surveys:', err);
+      setFetchError('Unable to load survey analytics right now. Please check that the server is running and try again.');
     } finally {
       setLoading(false);
     }
-  };
+  }, []);
 
   useEffect(() => {
     fetchSurveys();
-  }, []); // eslint-disable-line
+  }, [fetchSurveys]);
 
   const handleDatePreset = (presetKey) => {
+    // clicking an already-active preset toggles it back to default year
+    if (activeDatePreset === presetKey && presetKey !== 'all') {
+      setStartDate('');
+      setEndDate('');
+      setFilterQuarter('All');
+      setFilterMonth('All');
+      setActiveDatePreset('');
+      setPage(0);
+      return;
+    }
+
     let newStart = '';
     let newEnd = '';
     let newQuarter = 'All';
@@ -311,6 +362,7 @@ function SentimentDashboard() {
     setFilterQuarter(newQuarter);
     setFilterMonth(newMonth);
     setFilterYear(newYear);
+    setActiveDatePreset(presetKey);
     setPage(0);
   };
 
@@ -333,18 +385,24 @@ function SentimentDashboard() {
         if (response.data.success) {
           setSurveys(prev => prev.filter(s => s.Id !== recordToDelete.Id));
           setSelectedRowIds(prev => prev.filter(id => id !== recordToDelete.Id));
-          setSnackbarMsg('Review entry deleted successfully.');
+          if (inspectedReview && inspectedReview.Id === recordToDelete.Id) {
+            setInspectedReview(null);
+          }
+          showToast('Review entry deleted successfully.', 'success');
         }
       } else if (selectedRowIds.length > 0) {
         const deletePromises = selectedRowIds.map(id => axios.delete(`http://localhost:5000/api/surveys/${id}`));
         await Promise.all(deletePromises);
         setSurveys(prev => prev.filter(s => !selectedRowIds.includes(s.Id)));
-        setSnackbarMsg(`${selectedRowIds.length} review entries deleted successfully.`);
+        if (inspectedReview && selectedRowIds.includes(inspectedReview.Id)) {
+          setInspectedReview(null);
+        }
+        showToast(`${selectedRowIds.length} review entries deleted successfully.`, 'success');
         setSelectedRowIds([]);
       }
     } catch (err) {
       console.error('Error deleting survey:', err);
-      setSnackbarMsg('An error occurred while attempting to delete entry.');
+      showToast('An error occurred while attempting to delete the entry.', 'error');
     } finally {
       setDeleting(false);
       setDeleteConfirmOpen(false);
@@ -356,12 +414,17 @@ function SentimentDashboard() {
     if (key === 'date') {
       setStartDate('');
       setEndDate('');
+      setActiveDatePreset('');
     } else if (key === 'quarter') {
       setFilterQuarter('All');
+      setStartDate('');
+      setEndDate('');
+      setActiveDatePreset('');
     } else if (key === 'month') {
       setFilterMonth('All');
     } else if (key === 'year') {
-      setFilterYear('All');
+      setFilterYear('2026');
+      setActiveDatePreset('');
     } else if (key === 'clientele') {
       setFilterClientele('');
     } else if (key === 'college') {
@@ -373,6 +436,8 @@ function SentimentDashboard() {
       setFilterSentiment('');
     } else if (key === 'category') {
       setFilterCategory('');
+    } else if (key === 'word') {
+      setSelectedWordFilter('');
     }
     setPage(0);
   };
@@ -380,6 +445,7 @@ function SentimentDashboard() {
   const handleClear = () => {
     setStartDate('');
     setEndDate('');
+    setActiveDatePreset('');
     setFilterQuarter('All');
     setFilterMonth('All');
     setFilterYear('2026');
@@ -388,9 +454,8 @@ function SentimentDashboard() {
     setFilterCourse('');
     setFilterSentiment('');
     setFilterCategory('');
+    setSourceCategoryFilter('All Categories');
     setSelectedWordFilter('');
-    setWcSearch('');
-    setWcSentimentFilter('All');
     setTableSearchQuery('');
     setSortField('DateSubmitted');
     setSortOrder('desc');
@@ -536,6 +601,12 @@ function SentimentDashboard() {
 
   const reviewRows = useMemo(() => {
     return [...filteredWithWordAndSearch].sort((a, b) => {
+      if (sortField === 'AvgRating') {
+        const numA = getSatisfactionAverage(a);
+        const numB = getSatisfactionAverage(b);
+        return sortOrder === 'asc' ? numA - numB : numB - numA;
+      }
+
       let valA = a[sortField];
       let valB = b[sortField];
 
@@ -558,8 +629,9 @@ function SentimentDashboard() {
       return 0;
     });
   }, [filteredWithWordAndSearch, sortField, sortOrder]);
-  const totalPages = Math.ceil(reviewRows.length / ROWS_PER_PAGE) || 1;
-  const pageRows = reviewRows.slice(page * ROWS_PER_PAGE, (page + 1) * ROWS_PER_PAGE);
+  const totalPages = Math.ceil(reviewRows.length / rowsPerPage) || 1;
+  const safePage = Math.min(page, Math.max(0, totalPages - 1));
+  const pageRows = reviewRows.slice(safePage * rowsPerPage, (safePage + 1) * rowsPerPage);
 
   const isAllPageSelected = pageRows.length > 0 && pageRows.every(r => selectedRowIds.includes(r.Id));
   const isSomePageSelected = pageRows.some(r => selectedRowIds.includes(r.Id)) && !isAllPageSelected;
@@ -578,7 +650,7 @@ function SentimentDashboard() {
     let count = 0;
     if (startDate || endDate) count++;
     if (filterQuarter && filterQuarter !== 'All') count++;
-    if (filterYear && filterYear !== 'All' && filterYear !== '2026') count++;
+    if (filterYear && filterYear !== '2026') count++;
     if (filterClientele) count++;
     if (filterCollege) count++;
     if (filterCourse) count++;
@@ -594,10 +666,11 @@ function SentimentDashboard() {
     filterCourse ||
     filterSentiment ||
     filterCategory ||
+    selectedWordFilter ||
     tableSearchQuery ||
     (filterQuarter && filterQuarter !== 'All') ||
     (filterMonth && filterMonth !== 'All') ||
-    (filterYear && filterYear !== 'All' && filterYear !== '2026')
+    (filterYear && filterYear !== '2026')
   );
 
   // computation: avg satisfaction = sum(scores) / total
@@ -666,11 +739,11 @@ function SentimentDashboard() {
     return MONTH_NAMES.map((m, idx) => {
       const item = monthsMap[idx];
       const avg = item.Total > 0 ? parseFloat((item.scoresSum / item.Total).toFixed(2)) : null;
-      // computation: net = positive - negative; pos % = (positive / total) * 100
       const net = item.Positive - item.rawNegative;
       const posPct = item.Total > 0 ? Math.round((item.Positive / item.Total) * 100) : 0;
       const neuPct = item.Total > 0 ? Math.round((item.Neutral / item.Total) * 100) : 0;
-      const negPct = item.Total > 0 ? Math.round((item.rawNegative / item.Total) * 100) : 0;
+      // keep percentages cleanly summing to 100% for stacked bars
+      const negPct = item.Total > 0 ? Math.max(0, 100 - posPct - neuPct) : 0;
       return {
         ...item,
         posPct,
@@ -683,6 +756,34 @@ function SentimentDashboard() {
       };
     });
   }, [surveys, filterYear, filterClientele, filterCollege, filterCourse, filterCategory, filterMonth]);
+
+  // month-over-month trend insight for the monthly chart header (avoids duplicating KPI card)
+  const monthlyTrendSummary = useMemo(() => {
+    const activeMonths = divergingTrendData.filter(d => d.Total > 0);
+    if (activeMonths.length === 0) {
+      return { activeCount: 0, latestMonth: null, delta: null, peakMonth: null };
+    }
+    const latest = activeMonths[activeMonths.length - 1];
+    const prev = activeMonths.length >= 2 ? activeMonths[activeMonths.length - 2] : null;
+    const peak = [...activeMonths].sort((a, b) => b.Total - a.Total)[0];
+
+    const getMetricPct = (d) =>
+      filterSentiment === 'Negative'
+        ? d.negPct
+        : filterSentiment === 'Neutral'
+          ? d.neuPct
+          : d.posPct;
+
+    const delta = prev ? getMetricPct(latest) - getMetricPct(prev) : null;
+    return {
+      activeCount: activeMonths.length,
+      latestMonth: latest.month,
+      prevMonth: prev ? prev.month : null,
+      delta,
+      peakMonth: peak.month,
+      peakTotal: peak.Total,
+    };
+  }, [divergingTrendData, filterSentiment]);
 
   // computation: dynamic max = ceil(maxVal * 1.25)
   const maxVolume = useMemo(() => {
@@ -747,31 +848,35 @@ function SentimentDashboard() {
     };
   }, [sourceCategoryFilter, total, counts, filtered]);
 
-  const handleScrollToReviewTable = () => {
-    const tableEl = document.getElementById('review-table-section');
-    if (tableEl) {
-      tableEl.scrollIntoView({ behavior: 'smooth' });
+  const handleScrollToSection = useCallback((sectionId) => {
+    const el = document.getElementById(sectionId);
+    if (el) {
+      el.scrollIntoView({ behavior: 'smooth', block: 'start' });
     }
-  };
+  }, []);
 
+  const handleScrollToReviewTable = useCallback(() => {
+    handleScrollToSection('review-table-section');
+  }, [handleScrollToSection]);
 
+  // word frequencies strictly from active filtered dataset (no silent unfiltered fallback)
+  const {
+    freq: termFrequencies = {},
+    displayMap: stemToOriginalMap = {},
+    sentimentCounts: termSentimentCounts = {},
+  } = useMemo(() => {
+    return buildTermFrequencies(filtered);
+  }, [filtered]);
 
-
-  // word frequencies
-  const { freq: termFrequencies = {}, displayMap: stemToOriginalMap = {} } = useMemo(() => {
-    return buildTermFrequencies(filtered.length > 0 ? filtered : surveys);
-  }, [filtered, surveys]);
-
-  const commentsMasterPool = cohortFiltered.length > 0 ? cohortFiltered : surveys;
-
-  const positivePool = commentsMasterPool.filter(s => {
-    if (s.SentimentResult !== 'Positive' || !s.Message?.trim()) return false;
-    return true;
-  });
-  const negativePool = commentsMasterPool.filter(s => {
-    if (s.SentimentResult !== 'Negative' || !s.Message?.trim()) return false;
-    return true;
-  });
+  // top comments strictly from active cohort filters (no silent fallback to unfiltered surveys)
+  const positivePool = useMemo(
+    () => cohortFiltered.filter(s => s.SentimentResult === 'Positive' && s.Message?.trim()),
+    [cohortFiltered]
+  );
+  const negativePool = useMemo(
+    () => cohortFiltered.filter(s => s.SentimentResult === 'Negative' && s.Message?.trim()),
+    [cohortFiltered]
+  );
 
   const topPositive = useMemo(() => {
     if (positivePool.length === 0) return [];
@@ -799,20 +904,32 @@ function SentimentDashboard() {
 
   const wordCloudWords = useMemo(() => {
     return Object.entries(termFrequencies || {})
-      .map(([stem, value]) => ({
-        text: (stemToOriginalMap && stemToOriginalMap[stem]) || stem,
-        value,
-        stem,
-      }))
+      .map(([stem, value]) => {
+        const sc = (termSentimentCounts && termSentimentCounts[stem]) || { Positive: 0, Neutral: 0, Negative: 0 };
+        let dominantSentiment = 'Neutral';
+        if (sc.Positive > sc.Negative && sc.Positive >= sc.Neutral) {
+          dominantSentiment = 'Positive';
+        } else if (sc.Negative > sc.Positive && sc.Negative >= sc.Neutral) {
+          dominantSentiment = 'Negative';
+        }
+        return {
+          text: (stemToOriginalMap && stemToOriginalMap[stem]) || stem,
+          value,
+          stem,
+          sentimentCounts: sc,
+          dominantSentiment,
+        };
+      })
       .sort((a, b) => b.value - a.value)
       .slice(0, 65);
-  }, [termFrequencies, stemToOriginalMap]);
+  }, [termFrequencies, stemToOriginalMap, termSentimentCounts]);
 
   const categoryStats = useMemo(() => {
+    // strictly evaluate negative feedback within active filters (no silent unfiltered fallback)
     const negItems = filtered.filter(s => s.SentimentResult === 'Negative' && s.Message?.trim());
-    const poolNegItems = negItems.length > 0 ? negItems : surveys.filter(s => s.SentimentResult === 'Negative' && s.Message?.trim());
-    const categoryFilter = filterCategory;
+    if (negItems.length === 0) return [];
 
+    const categoryFilter = filterCategory;
     const scoredTopics = [];
 
     Object.entries(CONTROLLED_LEXICON).forEach(([catName, categoryTopics]) => {
@@ -822,7 +939,7 @@ function SentimentDashboard() {
         const kwCounts = {};
         const matchedItems = [];
 
-        poolNegItems.forEach(item => {
+        negItems.forEach(item => {
           const msgLower = (item.Message || '').toLowerCase();
           let itemMatched = false;
 
@@ -845,7 +962,7 @@ function SentimentDashboard() {
           .sort((a, b) => b[1] - a[1]);
 
         const totalMatches = sortedKwEntries.reduce((acc, [, c]) => acc + c, 0);
-        if (totalMatches === 0 && poolNegItems.length > 0) return;
+        if (totalMatches === 0) return;
 
         const finalKeywords = sortedKwEntries.slice(0, 3).map(([word, count]) => ({
           word: word ? (word.charAt(0).toUpperCase() + word.slice(1)) : '',
@@ -878,14 +995,15 @@ function SentimentDashboard() {
 
     scoredTopics.sort((a, b) => b.matchCount - a.matchCount);
 
-    if (scoredTopics.length >= 3) {
+    if (scoredTopics.length >= 1) {
       return scoredTopics.slice(0, 3);
     }
 
-    if (scoredTopics.length === 0) {
-      const fallbackCats = categoryFilter ? [categoryFilter] : ['Facilities', 'Staff', 'Collection'];
-      return fallbackCats.map(cat => {
-        const catItems = poolNegItems.filter(s => (s.Category || '') === cat);
+    // fallback to category grouping only for actual filtered negative items
+    const fallbackCats = (categoryFilter ? [categoryFilter] : ['Facilities', 'Staff', 'Collection'])
+      .map(cat => {
+        const catItems = negItems.filter(s => (s.Category || '') === cat);
+        if (catItems.length === 0) return null;
         const scored = scoreCommentsWithLexicon(catItems);
         return {
           id: cat.toLowerCase(),
@@ -900,11 +1018,11 @@ function SentimentDashboard() {
           evidences: scored.slice(0, 3),
           matchCount: catItems.length,
         };
-      });
-    }
+      })
+      .filter(Boolean);
 
-    return scoredTopics.slice(0, 3);
-  }, [filtered, surveys, filterCategory]);
+    return fallbackCats.slice(0, 3);
+  }, [filtered, filterCategory]);
 
   const urgentAlertTopic = useMemo(() => {
     if (counts.Negative === 0) return null;
@@ -926,7 +1044,7 @@ function SentimentDashboard() {
 
   const handleExportExcel = () => {
     if (filtered.length === 0) {
-      alert("No sentiment metrics data available to export.");
+      showToast('No sentiment metrics data available to export for the current filters.', 'warning');
       return;
     }
 
@@ -989,11 +1107,12 @@ function SentimentDashboard() {
 
     const dateStamp = getPSTDateString();
     XLSX.writeFile(workbook, `HLL_Sentiment_Analysis_${dateStamp}.xlsx`);
+    showToast(`Exported full analytics report (${reviewRows.length} records).`, 'success');
   };
 
   const handleExportTableExcel = () => {
     if (reviewRows.length === 0) {
-      setSnackbarMsg("No survey responses currently matching table filters to export.");
+      showToast('No survey responses currently match the table filters to export.', 'warning');
       return;
     }
 
@@ -1036,7 +1155,7 @@ function SentimentDashboard() {
     XLSX.utils.book_append_sheet(workbook, wsTable, "Filtered Table View");
     const dateStamp = getPSTDateString();
     XLSX.writeFile(workbook, `HLL_Survey_Table_View_${dateStamp}.xlsx`);
-    setSnackbarMsg(`Exported ${reviewRows.length} survey records from table view.`);
+    showToast(`Exported ${reviewRows.length} survey records from the table view.`, 'success');
   };
 
   const handlePrint = () => {
@@ -1105,77 +1224,137 @@ function SentimentDashboard() {
               <Box sx={{ p: { xs: 2, md: 3 }, bgcolor: '#eef1f6', minHeight: '100vh' }}>
                 {/* action bar */}
                 <Paper elevation={0} sx={{
-                  p: { xs: 2, md: 2.5 }, mb: 3, borderRadius: 3.5,
+                  p: { xs: 2, md: 2.5 }, mb: 2, borderRadius: 3,
                   bgcolor: '#ffffff',
-                  border: '1.5px solid #fed7aa',
-                  borderTop: '3.5px solid #f69d1b',
-                  boxShadow: '0 2px 12px rgba(246, 157, 27, 0.05)',
+                  border: '1px solid #e2e8f0',
+                  borderTop: '3px solid #f69d1b',
+                  boxShadow: '0 2px 10px rgba(22, 50, 79, 0.04)',
                   display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 2
                 }}>
                   <Box>
-                    <Typography sx={{ fontFamily: T.font.family, fontSize: { xs: 20, md: 24 }, fontWeight: 800, color: '#16324f', letterSpacing: '-0.3px' }}>
+                    <Typography sx={{ fontFamily: T.font.family, fontSize: { xs: 19, md: 23 }, fontWeight: 800, color: '#16324f', letterSpacing: '-0.3px' }}>
                       Henry Luce III Library Sentiment Analysis Dashboard
                     </Typography>
-                    <Typography sx={{ fontFamily: T.font.family, fontSize: 13.5, color: '#64748b', fontWeight: 500, mt: 0.3 }}>
+                    <Typography sx={{ fontFamily: T.font.family, fontSize: 13, color: '#64748b', fontWeight: 500, mt: 0.3 }}>
                       Patron feedback sentiment breakdown, category distribution, and satisfaction analytics
                     </Typography>
                   </Box>
                   <Box sx={{ display: 'flex', gap: 1.2, alignItems: 'center', flexWrap: 'wrap' }}>
-                    <Button
-                      variant="outlined"
-                      onClick={handlePrint}
-                      startIcon={<PrintIcon sx={{ fontSize: 18 }} />}
-                      sx={{
-                        borderRadius: '10px', height: 42, px: 2.5,
-                        fontFamily: T.font.family, fontSize: 13.5, fontWeight: 700, textTransform: 'none',
-                        borderColor: '#d9e2ec', color: '#16324f', bgcolor: '#ffffff', borderWidth: '1.5px',
-                        '&:hover': { borderColor: '#16324f', bgcolor: '#edf4fa', borderWidth: '1.5px' }
-                      }}
-                    >
-                      Print / Save PDF
-                    </Button>
+                    {/* unified export menu */}
                     <Button
                       variant="contained"
-                      onClick={handleExportExcel}
+                      onClick={(e) => setExportMenuAnchor(e.currentTarget)}
                       startIcon={<FileDownloadIcon sx={{ fontSize: 18 }} />}
+                      endIcon={<KeyboardArrowDownIcon sx={{ fontSize: 18 }} />}
+                      aria-haspopup="menu"
+                      aria-expanded={Boolean(exportMenuAnchor)}
                       sx={{
-                        borderRadius: '10px', height: 42, px: 2.5,
-                        fontFamily: T.font.family, fontSize: 13.5, fontWeight: 700, textTransform: 'none',
+                        borderRadius: '10px', height: 40, px: 2.2,
+                        fontFamily: T.font.family, fontSize: 13, fontWeight: 700, textTransform: 'none',
                         bgcolor: '#107c41',
                         color: '#ffffff',
-                        boxShadow: '0 2px 8px rgba(16, 124, 65, 0.28)',
-                        '&:hover': { bgcolor: '#0b5a2f', boxShadow: '0 4px 12px rgba(16, 124, 65, 0.35)' }
+                        boxShadow: '0 2px 8px rgba(16, 124, 65, 0.24)',
+                        '&:hover': { bgcolor: '#0b5a2f', boxShadow: '0 4px 12px rgba(16, 124, 65, 0.32)' }
                       }}
                     >
-                      Export to Excel
+                      Export / Print
                     </Button>
+                    <Menu
+                      anchorEl={exportMenuAnchor}
+                      open={Boolean(exportMenuAnchor)}
+                      onClose={() => setExportMenuAnchor(null)}
+                      PaperProps={{
+                        elevation: 4,
+                        sx: {
+                          mt: 1,
+                          minWidth: 240,
+                          borderRadius: '12px',
+                          border: '1px solid #e2e8f0',
+                          boxShadow: '0 10px 28px rgba(22, 50, 79, 0.14)',
+                        }
+                      }}
+                    >
+                      <MenuItem
+                        onClick={() => {
+                          setExportMenuAnchor(null);
+                          handleExportExcel();
+                        }}
+                        sx={{ py: 1.1, px: 1.8 }}
+                      >
+                        <ListItemIcon sx={{ minWidth: 34, color: '#107c41' }}>
+                          <FileDownloadIcon fontSize="small" />
+                        </ListItemIcon>
+                        <ListItemText
+                          primary="Full Analytics Report (.xlsx)"
+                          secondary="KPIs summary + classified entries"
+                          primaryTypographyProps={{ fontFamily: T.font.family, fontSize: 13, fontWeight: 700, color: '#16324f' }}
+                          secondaryTypographyProps={{ fontFamily: T.font.family, fontSize: 11, color: '#64748b' }}
+                        />
+                      </MenuItem>
+                      <MenuItem
+                        onClick={() => {
+                          setExportMenuAnchor(null);
+                          handleExportTableExcel();
+                        }}
+                        sx={{ py: 1.1, px: 1.8 }}
+                      >
+                        <ListItemIcon sx={{ minWidth: 34, color: '#16324f' }}>
+                          <TableChartIcon fontSize="small" />
+                        </ListItemIcon>
+                        <ListItemText
+                          primary="Current Table View (.xlsx)"
+                          secondary={`${reviewRows.length} rows matching search & filters`}
+                          primaryTypographyProps={{ fontFamily: T.font.family, fontSize: 13, fontWeight: 700, color: '#16324f' }}
+                          secondaryTypographyProps={{ fontFamily: T.font.family, fontSize: 11, color: '#64748b' }}
+                        />
+                      </MenuItem>
+                      <Divider sx={{ my: 0.5 }} />
+                      <MenuItem
+                        onClick={() => {
+                          setExportMenuAnchor(null);
+                          handlePrint();
+                        }}
+                        sx={{ py: 1.1, px: 1.8 }}
+                      >
+                        <ListItemIcon sx={{ minWidth: 34, color: '#475569' }}>
+                          <PrintIcon fontSize="small" />
+                        </ListItemIcon>
+                        <ListItemText
+                          primary="Print / Save as PDF"
+                          secondary="Formatted landscape report"
+                          primaryTypographyProps={{ fontFamily: T.font.family, fontSize: 13, fontWeight: 700, color: '#16324f' }}
+                          secondaryTypographyProps={{ fontFamily: T.font.family, fontSize: 11, color: '#64748b' }}
+                        />
+                      </MenuItem>
+                    </Menu>
+
                     <Button
-                      variant="contained"
+                      variant="outlined"
                       onClick={() => navigate('/model-explainer')}
                       startIcon={<PsychologyIcon sx={{ fontSize: 18 }} />}
                       sx={{
-                        borderRadius: '10px', height: 42, px: 2.2,
-                        fontFamily: T.font.family, fontSize: 13.5, fontWeight: 700, textTransform: 'none',
-                        bgcolor: '#16324f',
-                        color: '#ffffff',
-                        boxShadow: '0 2px 8px rgba(22, 50, 79, 0.28)',
-                        '&:hover': { bgcolor: '#0f243a', boxShadow: '0 4px 12px rgba(22, 50, 79, 0.35)' }
+                        borderRadius: '10px', height: 40, px: 2,
+                        fontFamily: T.font.family, fontSize: 13, fontWeight: 700, textTransform: 'none',
+                        borderColor: '#cbdbe9', color: '#16324f', bgcolor: '#f8fafc', borderWidth: '1.5px',
+                        '&:hover': { bgcolor: '#edf4fa', borderColor: '#16324f', borderWidth: '1.5px' }
                       }}
                     >
                       Model Explainer
                     </Button>
+
+                    <Divider orientation="vertical" flexItem sx={{ mx: 0.4, my: 0.8, display: { xs: 'none', sm: 'block' } }} />
+
                     <Button
                       variant="outlined"
                       color="error"
                       onClick={handleLogout}
-                      startIcon={<LogoutIcon sx={{ fontSize: 18 }} />}
+                      startIcon={<LogoutIcon sx={{ fontSize: 17 }} />}
                       sx={{
-                        borderRadius: '10px', height: 42, px: 2.2,
-                        fontFamily: T.font.family, fontSize: 13.5, fontWeight: 700, textTransform: 'none',
-                        borderColor: '#fca5a5', color: '#e11d48',
-                        bgcolor: '#ffffff', borderWidth: '1.5px',
-                        boxShadow: '0 1px 3px rgba(225, 29, 72, 0.05)',
-                        '&:hover': { bgcolor: '#fff1f2', borderColor: '#e11d48', color: '#be123c', borderWidth: '1.5px' }
+                        borderRadius: '10px', height: 40, px: 1.8,
+                        fontFamily: T.font.family, fontSize: 13, fontWeight: 700, textTransform: 'none',
+                        borderColor: '#fecdd3', color: '#be123c',
+                        bgcolor: '#ffffff',
+                        '&:hover': { bgcolor: '#fff1f2', borderColor: '#e11d48', color: '#9f1239' }
                       }}
                     >
                       Logout
@@ -1183,14 +1362,67 @@ function SentimentDashboard() {
                   </Box>
                 </Paper>
 
+                {/* quick section navigation strip */}
+                <Box
+                  component="nav"
+                  aria-label="Dashboard sections"
+                  sx={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: 1,
+                    mb: 2.5,
+                    overflowX: 'auto',
+                    pb: 0.5,
+                    '&::-webkit-scrollbar': { height: 4 },
+                  }}
+                >
+                  <Typography sx={{ fontFamily: T.font.family, fontSize: 11.5, fontWeight: 700, color: '#64748b', mr: 0.5, whiteSpace: 'nowrap' }}>
+                    Jump to:
+                  </Typography>
+                  {[
+                    { id: 'overview-section', label: 'Overview & Trends', icon: <BarChartIcon sx={{ fontSize: 14 }} /> },
+                    { id: 'comments-section', label: `Top Comments (${topPositive.length + topNegative.length})`, icon: <RateReviewIcon sx={{ fontSize: 14 }} /> },
+                    { id: 'recommendations-section', label: `Recommendations (${categoryStats.length})`, icon: <LightbulbIcon sx={{ fontSize: 14 }} /> },
+                    { id: 'keywords-section', label: `Keywords (${wordCloudWords.length})`, icon: <AssessmentIcon sx={{ fontSize: 14 }} /> },
+                    { id: 'review-table-section', label: `Reviews Table (${reviewRows.length})`, icon: <TableChartIcon sx={{ fontSize: 14 }} /> },
+                  ].map((navItem) => (
+                    <Button
+                      key={navItem.id}
+                      size="small"
+                      onClick={() => handleScrollToSection(navItem.id)}
+                      startIcon={navItem.icon}
+                      sx={{
+                        borderRadius: '9999px',
+                        textTransform: 'none',
+                        fontFamily: T.font.family,
+                        fontSize: 12,
+                        fontWeight: 700,
+                        color: '#334155',
+                        bgcolor: '#ffffff',
+                        border: '1px solid #e2e8f0',
+                        px: 1.5,
+                        py: 0.4,
+                        whiteSpace: 'nowrap',
+                        flexShrink: 0,
+                        '&:hover': {
+                          bgcolor: '#edf4fa',
+                          borderColor: '#cbdbe9',
+                          color: '#16324f',
+                        },
+                      }}
+                    >
+                      {navItem.label}
+                    </Button>
+                  ))}
+                </Box>
+
                 {/* filter controls */}
                 <Paper elevation={0} sx={{
                   mb: 3, ...cardShellSx,
-                  border: '1.5px solid #cbdbe9',
-                  borderTop: '3.5px solid #16324f',
-                  boxShadow: '0 2px 12px rgba(22, 50, 79, 0.04)',
+                  border: '1px solid #e2e8f0',
+                  boxShadow: '0 2px 10px rgba(22, 50, 79, 0.04)',
                 }}>
-                  <Box sx={{ ...sectionHeaderSx }}>
+                  <Box sx={{ ...sectionHeaderSx, flexWrap: 'wrap', gap: 1 }}>
                     <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.2 }}>
                       <Box sx={{
                         bgcolor: '#edf4fa',
@@ -1202,28 +1434,29 @@ function SentimentDashboard() {
                         justifyContent: 'center',
                         '& svg': { fontSize: 18 }
                       }}>
-                        <FilterAltIcon />
+                        <FilterAltIcon aria-hidden="true" />
                       </Box>
                       <Box>
                         <Typography sx={{ ...sectionTitleSx, color: '#16324f' }}>
                           Filter & Analytics Controls
                         </Typography>
                         <Typography sx={sectionSubtitleSx}>
-                          Filter by date horizon, sentiment status, or expand academic demographics
+                          Scope results by date horizon, sentiment status, or academic demographics
                         </Typography>
                       </Box>
                     </Box>
                     <Typography sx={{
                       fontFamily: T.font.family,
                       fontSize: 12,
-                      color: '#475569',
+                      color: '#334155',
                       fontWeight: 700,
                       bgcolor: '#f1f5f9',
+                      border: '1px solid #e2e8f0',
                       px: 1.5,
                       py: 0.35,
                       borderRadius: '9999px',
                     }}>
-                      {filtered.length} matching response{filtered.length === 1 ? '' : 's'}
+                      {filtered.length.toLocaleString()} matching response{filtered.length === 1 ? '' : 's'}
                     </Typography>
                   </Box>
 
@@ -1237,19 +1470,49 @@ function SentimentDashboard() {
                     flexWrap: 'wrap',
                     gap: 2,
                   }}>
-                    {/* date presets */}
-                    <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.8, flexWrap: 'wrap' }}>
-                      <Typography sx={{ fontFamily: T.font.family, fontSize: 12.5, fontWeight: 700, color: '#64748b', mr: 0.4, display: 'flex', alignItems: 'center', gap: 0.5 }}>
-                        <CalendarTodayIcon sx={{ fontSize: 15, color: '#16324f' }} /> Date Horizon:
+                    {/* date presets with active state indicator */}
+                    <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.75, flexWrap: 'wrap' }}>
+                      <Typography sx={{ fontFamily: T.font.family, fontSize: 12.5, fontWeight: 700, color: '#475569', mr: 0.4, display: 'flex', alignItems: 'center', gap: 0.5 }}>
+                        <CalendarTodayIcon sx={{ fontSize: 15, color: '#16324f' }} aria-hidden="true" /> Date Horizon:
                       </Typography>
-                      <Button size="small" variant="outlined" onClick={() => handleDatePreset('q1')} sx={datePresetBtnSx}>Q1</Button>
-                      <Button size="small" variant="outlined" onClick={() => handleDatePreset('q2')} sx={datePresetBtnSx}>Q2</Button>
-                      <Button size="small" variant="outlined" onClick={() => handleDatePreset('q3')} sx={datePresetBtnSx}>Q3</Button>
-                      <Button size="small" variant="outlined" onClick={() => handleDatePreset('q4')} sx={datePresetBtnSx}>Q4</Button>
-                      <Button size="small" variant="outlined" onClick={() => handleDatePreset('today')} sx={datePresetBtnSx}>Today</Button>
-                      <Button size="small" variant="outlined" onClick={() => handleDatePreset('week')} sx={datePresetBtnSx}>This Week</Button>
-                      <Button size="small" variant="outlined" onClick={() => handleDatePreset('month')} sx={datePresetBtnSx}>This Month</Button>
-                      <Button size="small" variant="outlined" onClick={() => handleDatePreset('all')} sx={datePresetBtnSx}>All Time</Button>
+                      {[
+                        { key: 'q1', label: 'Q1' },
+                        { key: 'q2', label: 'Q2' },
+                        { key: 'q3', label: 'Q3' },
+                        { key: 'q4', label: 'Q4' },
+                        { key: 'today', label: 'Today' },
+                        { key: 'week', label: 'This Week' },
+                        { key: 'month', label: 'This Month' },
+                        { key: 'all', label: 'All Time' },
+                      ].map((preset) => {
+                        const isActive =
+                          activeDatePreset === preset.key ||
+                          (preset.key === 'all' && filterYear === 'All' && !startDate && !endDate && filterQuarter === 'All' && filterMonth === 'All') ||
+                          (preset.key.startsWith('q') && filterQuarter === preset.label);
+                        return (
+                          <Button
+                            key={preset.key}
+                            size="small"
+                            variant={isActive ? 'contained' : 'outlined'}
+                            aria-pressed={isActive}
+                            onClick={() => handleDatePreset(preset.key)}
+                            sx={{
+                              ...datePresetBtnSx,
+                              ...(isActive
+                                ? {
+                                    bgcolor: '#16324f',
+                                    color: '#ffffff',
+                                    borderColor: '#16324f',
+                                    boxShadow: '0 2px 6px rgba(22, 50, 79, 0.22)',
+                                    '&:hover': { bgcolor: '#0f243a', borderColor: '#0f243a' },
+                                  }
+                                : {}),
+                            }}
+                          >
+                            {preset.label}
+                          </Button>
+                        );
+                      })}
                     </Box>
 
                     {/* quick filters */}
@@ -1267,6 +1530,7 @@ function SentimentDashboard() {
                             <Button
                               key={s.label}
                               size="small"
+                              aria-pressed={isSel}
                               onClick={() => { setFilterSentiment(s.val); setPage(0); }}
                               sx={{
                                 borderRadius: '8px',
@@ -1280,7 +1544,7 @@ function SentimentDashboard() {
                                 bgcolor: isSel ? '#ffffff' : 'transparent',
                                 color: isSel
                                   ? (s.val === 'Positive' ? '#107c41' : s.val === 'Negative' ? '#be123c' : '#16324f')
-                                  : '#64748b',
+                                  : '#475569',
                                 boxShadow: isSel ? '0 1px 4px rgba(0,0,0,0.08)' : 'none',
                                 '&:hover': { bgcolor: isSel ? '#ffffff' : '#e2e8f0' }
                               }}
@@ -1294,6 +1558,7 @@ function SentimentDashboard() {
                       {/* advanced filters toggle */}
                       <Button
                         variant="outlined"
+                        aria-expanded={showAdvancedFilters}
                         onClick={() => setShowAdvancedFilters(prev => !prev)}
                         startIcon={<TuneIcon sx={{ fontSize: 17 }} />}
                         endIcon={showAdvancedFilters ? <ExpandLessIcon sx={{ fontSize: 18 }} /> : <ExpandMoreIcon sx={{ fontSize: 18 }} />}
@@ -1330,7 +1595,7 @@ function SentimentDashboard() {
                           height: 38, px: 2, borderRadius: '10px', textTransform: 'none',
                           fontFamily: T.font.family, fontWeight: 700, fontSize: 12.5,
                           borderColor: hasActiveFilter ? '#ea580c' : '#e2e8f0',
-                          color: hasActiveFilter ? '#ea580c' : '#94a3b8',
+                          color: hasActiveFilter ? '#c2410c' : '#94a3b8',
                           borderWidth: '1.5px',
                           bgcolor: hasActiveFilter ? 'rgba(234, 88, 12, 0.05)' : 'transparent',
                           '&:hover': { borderWidth: '1.5px', borderColor: '#c2410c', bgcolor: 'rgba(234, 88, 12, 0.1)' }
@@ -1351,7 +1616,7 @@ function SentimentDashboard() {
                       flexDirection: 'column',
                       gap: 2,
                     }}>
-                      <Typography sx={{ fontFamily: T.font.family, fontSize: 12, fontWeight: 800, color: '#64748b', textTransform: 'uppercase', letterSpacing: '0.4px' }}>
+                      <Typography sx={{ fontFamily: T.font.family, fontSize: 12, fontWeight: 800, color: '#475569', textTransform: 'uppercase', letterSpacing: '0.4px' }}>
                         Demographics, Academic Units & Custom Range
                       </Typography>
 
@@ -1363,7 +1628,11 @@ function SentimentDashboard() {
                           value={startDate}
                           onChange={(e) => {
                             setStartDate(e.target.value);
-                            if (e.target.value) setFilterQuarter('All');
+                            setActiveDatePreset('');
+                            if (e.target.value) {
+                              setFilterQuarter('All');
+                              setFilterMonth('All');
+                            }
                             setPage(0);
                           }}
                           sx={selectSx}
@@ -1375,7 +1644,11 @@ function SentimentDashboard() {
                           value={endDate}
                           onChange={(e) => {
                             setEndDate(e.target.value);
-                            if (e.target.value) setFilterQuarter('All');
+                            setActiveDatePreset('');
+                            if (e.target.value) {
+                              setFilterQuarter('All');
+                              setFilterMonth('All');
+                            }
                             setPage(0);
                           }}
                           sx={selectSx}
@@ -1406,7 +1679,7 @@ function SentimentDashboard() {
                                 borderColor: '#e2e8f0 !important',
                               },
                               '& .MuiInputLabel-root': {
-                                color: '#94a3b8 !important',
+                                color: '#64748b !important',
                               },
                             } : {}),
                           }}
@@ -1423,7 +1696,7 @@ function SentimentDashboard() {
                             sx={!filterCollege ? {
                               bgcolor: '#f1f5f9',
                               borderRadius: '10px',
-                              color: '#94a3b8',
+                              color: '#64748b',
                               '& .MuiSelect-select': { cursor: 'not-allowed' },
                               '&.Mui-disabled .MuiOutlinedInput-notchedOutline': { borderColor: '#e2e8f0' }
                             } : {}}
@@ -1448,9 +1721,11 @@ function SentimentDashboard() {
                             label="Quarter"
                             onChange={(e) => {
                               setFilterQuarter(e.target.value);
+                              setActiveDatePreset(e.target.value !== 'All' ? e.target.value.toLowerCase() : '');
                               if (e.target.value !== 'All') {
                                 setStartDate('');
                                 setEndDate('');
+                                setFilterMonth('All');
                               }
                               setPage(0);
                             }}
@@ -1463,7 +1738,15 @@ function SentimentDashboard() {
                         </FormControl>
                         <FormControl sx={selectSx}>
                           <InputLabel>Year</InputLabel>
-                          <Select value={filterYear} label="Year" onChange={(e) => { setFilterYear(e.target.value); setPage(0); }}>
+                          <Select
+                            value={filterYear}
+                            label="Year"
+                            onChange={(e) => {
+                              setFilterYear(e.target.value);
+                              setActiveDatePreset(e.target.value === 'All' ? 'all' : '');
+                              setPage(0);
+                            }}
+                          >
                             <MenuItem value="All" sx={menuItemSx}>All Years</MenuItem>
                             {availableYears.map(yr => (<MenuItem key={yr} value={yr} sx={menuItemSx}>{yr}</MenuItem>))}
                           </Select>
@@ -1472,10 +1755,10 @@ function SentimentDashboard() {
                     </Box>
                   </Collapse>
 
-                  {/* filter chips */}
+                  {/* active filter chips */}
                   {hasActiveFilter && (
                     <Box sx={{ px: 3, pb: 2, pt: 1.5, bgcolor: '#f8fafc', display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap', borderTop: `1px solid ${T.surface.borderLight}` }}>
-                      <Typography sx={{ fontFamily: T.font.family, fontSize: 12.5, fontWeight: 700, color: '#64748b' }}>
+                      <Typography sx={{ fontFamily: T.font.family, fontSize: 12.5, fontWeight: 700, color: '#475569' }}>
                         Active Filters:
                       </Typography>
                       {tableSearchQuery && (
@@ -1486,21 +1769,33 @@ function SentimentDashboard() {
                           sx={{ fontFamily: T.font.family, fontWeight: 700, fontSize: 12, bgcolor: '#eff6ff', color: '#1d4ed8', border: '1px solid #bfdbfe', borderRadius: '9999px' }}
                         />
                       )}
+                      {selectedWordFilter && (
+                        <Chip
+                          label={`Keyword: "${selectedWordFilter}"`}
+                          onDelete={() => handleRemoveFilter('word')}
+                          size="small"
+                          sx={{ fontFamily: T.font.family, fontWeight: 700, fontSize: 12, bgcolor: '#fff7ed', color: '#c2410c', border: '1px solid #fed7aa', borderRadius: '9999px' }}
+                        />
+                      )}
                       {(startDate || endDate) && (
                         <Chip label={`Date: ${startDate || 'Start'} to ${endDate || 'End'}`} onDelete={() => handleRemoveFilter('date')} size="small"
-                          sx={{ fontFamily: T.font.family, fontWeight: 700, fontSize: 12, bgcolor: '#ffffff', color: '#16324f', border: `1px solid ${T.surface.borderLight}`, borderRadius: '9999px' }} />
+                          sx={{ fontFamily: T.font.family, fontWeight: 700, fontSize: 12, bgcolor: '#ffffff', color: '#16324f', border: `1px solid ${T.surface.border}`, borderRadius: '9999px' }} />
                       )}
                       {filterQuarter && filterQuarter !== 'All' && (
                         <Chip label={`Quarter: ${filterQuarter}`} onDelete={() => handleRemoveFilter('quarter')} size="small"
-                          sx={{ fontFamily: T.font.family, fontWeight: 700, fontSize: 12, bgcolor: '#ffffff', color: '#16324f', border: `1px solid ${T.surface.borderLight}`, borderRadius: '9999px' }} />
+                          sx={{ fontFamily: T.font.family, fontWeight: 700, fontSize: 12, bgcolor: '#ffffff', color: '#16324f', border: `1px solid ${T.surface.border}`, borderRadius: '9999px' }} />
                       )}
                       {filterMonth && filterMonth !== 'All' && (
                         <Chip label={`Month: ${filterMonth}`} onDelete={() => handleRemoveFilter('month')} size="small"
-                          sx={{ fontFamily: T.font.family, fontWeight: 700, fontSize: 12, bgcolor: '#ffffff', color: '#16324f', border: `1px solid ${T.surface.borderLight}`, borderRadius: '9999px' }} />
+                          sx={{ fontFamily: T.font.family, fontWeight: 700, fontSize: 12, bgcolor: '#edf4fa', color: '#16324f', border: '1px solid #cbdbe9', borderRadius: '9999px' }} />
                       )}
-                      {filterYear && filterYear !== 'All' && filterYear !== '2026' && (
-                        <Chip label={`Year: ${filterYear}`} onDelete={() => handleRemoveFilter('year')} size="small"
-                          sx={{ fontFamily: T.font.family, fontWeight: 700, fontSize: 12, bgcolor: '#ffffff', color: '#16324f', border: `1px solid ${T.surface.borderLight}`, borderRadius: '9999px' }} />
+                      {filterYear && filterYear !== '2026' && (
+                        <Chip
+                          label={filterYear === 'All' ? 'Year: All Time' : `Year: ${filterYear}`}
+                          onDelete={() => handleRemoveFilter('year')}
+                          size="small"
+                          sx={{ fontFamily: T.font.family, fontWeight: 700, fontSize: 12, bgcolor: '#ffffff', color: '#16324f', border: `1px solid ${T.surface.border}`, borderRadius: '9999px' }}
+                        />
                       )}
                       {filterClientele && (
                         <Chip label={`Clientele: ${filterClientele}`} onDelete={() => handleRemoveFilter('clientele')} size="small"
@@ -1538,25 +1833,55 @@ function SentimentDashboard() {
                         );
                       })()}
                       <Button size="small" onClick={handleClear} startIcon={<RestartAltIcon sx={{ fontSize: 15 }} />}
-                        sx={{ fontFamily: T.font.family, textTransform: 'none', fontWeight: 700, fontSize: 12, color: '#ea580c', ml: 'auto' }}>
+                        sx={{ fontFamily: T.font.family, textTransform: 'none', fontWeight: 700, fontSize: 12, color: '#c2410c', ml: 'auto' }}>
                         Clear All
                       </Button>
                     </Box>
                   )}
                 </Paper>
 
+                {/* api fetch error banner */}
+                {fetchError && !loading && (
+                  <Alert
+                    severity="error"
+                    sx={{
+                      mb: 3,
+                      borderRadius: 3,
+                      border: '1px solid #fecdd3',
+                      fontFamily: T.font.family,
+                      fontWeight: 600,
+                      alignItems: 'center',
+                    }}
+                    action={
+                      <Button
+                        color="inherit"
+                        size="small"
+                        variant="outlined"
+                        startIcon={<RefreshIcon sx={{ fontSize: 16 }} />}
+                        onClick={fetchSurveys}
+                        sx={{ fontFamily: T.font.family, textTransform: 'none', fontWeight: 700, borderRadius: '8px' }}
+                      >
+                        Retry
+                      </Button>
+                    }
+                  >
+                    {fetchError}
+                  </Alert>
+                )}
+
                 {/* priority alert */}
                 {urgentAlertTopic && !loading && (
                   <Paper
                     elevation={0}
+                    role="status"
                     sx={{
                       mb: 3,
                       p: { xs: 2, sm: 2.3 },
-                      borderRadius: 3.5,
+                      borderRadius: 3,
                       bgcolor: '#fff1f2',
-                      border: '1.5px solid #fecdd3',
-                      borderLeft: '6px solid #e11d48',
-                      boxShadow: '0 4px 16px rgba(225, 29, 72, 0.07)',
+                      border: '1px solid #fecdd3',
+                      borderLeft: '5px solid #e11d48',
+                      boxShadow: '0 2px 12px rgba(225, 29, 72, 0.06)',
                       display: 'flex',
                       alignItems: { xs: 'flex-start', md: 'center' },
                       justifyContent: 'space-between',
@@ -1576,7 +1901,7 @@ function SentimentDashboard() {
                         border: '1px solid #fecdd3',
                         flexShrink: 0,
                       }}>
-                        <WarningAmberIcon sx={{ fontSize: 26 }} />
+                        <WarningAmberIcon sx={{ fontSize: 26 }} aria-hidden="true" />
                       </Box>
                       <Box>
                         <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap' }}>
@@ -1585,7 +1910,7 @@ function SentimentDashboard() {
                           </Typography>
                           <Chip
                             size="small"
-                            label={`${urgentAlertTopic.matchCount} Negative Feedback`}
+                            label={`${urgentAlertTopic.matchCount} Negative ${urgentAlertTopic.matchCount === 1 ? 'Mention' : 'Mentions'}`}
                             sx={{
                               fontFamily: T.font.family,
                               fontWeight: 800,
@@ -1650,98 +1975,94 @@ function SentimentDashboard() {
                 {loading ? (
                   /* skeleton loader */
                   <Box sx={{ display: 'flex', flexDirection: 'column', gap: 3, my: 1 }}>
-                    <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: 'repeat(3, 1fr)' }, gap: 2 }}>
-                      <Skeleton variant="rounded" height={130} sx={{ borderRadius: 3.5, bgcolor: '#ffffff' }} />
-                      <Skeleton variant="rounded" height={130} sx={{ borderRadius: 3.5, bgcolor: '#ffffff' }} />
-                      <Skeleton variant="rounded" height={130} sx={{ borderRadius: 3.5, bgcolor: '#ffffff' }} />
+                    <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: 'repeat(2, 1fr)', xl: 'repeat(4, 1fr)' }, gap: 2 }}>
+                      <Skeleton variant="rounded" height={122} sx={{ borderRadius: 3.5, bgcolor: '#ffffff' }} />
+                      <Skeleton variant="rounded" height={122} sx={{ borderRadius: 3.5, bgcolor: '#ffffff' }} />
+                      <Skeleton variant="rounded" height={122} sx={{ borderRadius: 3.5, bgcolor: '#ffffff' }} />
+                      <Skeleton variant="rounded" height={122} sx={{ borderRadius: 3.5, bgcolor: '#ffffff' }} />
                     </Box>
-                    <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', lg: '3fr 1fr' }, gap: 2.5 }}>
-                      <Skeleton variant="rounded" height={380} sx={{ borderRadius: 3.5, bgcolor: '#ffffff' }} />
-                      <Skeleton variant="rounded" height={380} sx={{ borderRadius: 3.5, bgcolor: '#ffffff' }} />
+                    <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', lg: '3fr 1.1fr' }, gap: 2.5 }}>
+                      <Skeleton variant="rounded" height={420} sx={{ borderRadius: 3.5, bgcolor: '#ffffff' }} />
+                      <Skeleton variant="rounded" height={420} sx={{ borderRadius: 3.5, bgcolor: '#ffffff' }} />
                     </Box>
                     <Skeleton variant="rounded" height={220} sx={{ borderRadius: 3.5, bgcolor: '#ffffff' }} />
                     <Skeleton variant="rounded" height={350} sx={{ borderRadius: 3.5, bgcolor: '#ffffff' }} />
                   </Box>
                 ) : (
                   <>
-                    {/* kpi and source overview */}
-                    <Box sx={{
-                      display: 'grid',
-                      gridTemplateColumns: { xs: '1fr', lg: '3fr 1fr' },
-                      gap: 2.5,
-                      mb: 3.5,
-                      alignItems: 'stretch'
-                    }}>
+                    {/* kpi and category overview */}
+                    <Box
+                      id="overview-section"
+                      sx={{
+                        scrollMarginTop: '115px',
+                        display: 'grid',
+                        gridTemplateColumns: { xs: '1fr', lg: '3fr 1.15fr' },
+                        gap: 2.5,
+                        mb: 3.5,
+                        alignItems: 'stretch'
+                      }}
+                    >
                       {/* kpis and trend chart */}
-                      <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2.5 }}>
-                        {/* kpi cards */}
-                        <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: 'repeat(3, 1fr)' }, gap: 2 }}>
-                          <ModernKpiCard
-                            title="Total Surveys"
-                            value={total.toLocaleString()}
-                            borderColorTheme="gold"
-                            subtitle={filterSentiment && filterSentiment !== 'All' ? `${total} ${filterSentiment.toLowerCase()} in view (of ${cohortCounts.Total})` : 'Total survey submissions'}
-                          />
-                          {(() => {
-                            const isNeg = filterSentiment === 'Negative';
-                            const isNeu = filterSentiment === 'Neutral';
-                            const isFiltered = Boolean(filterSentiment && filterSentiment !== 'All');
-
-                            const kpiTitle = isNeg
-                              ? 'Negative Sentiment Rate'
-                              : isNeu
-                                ? 'Neutral Sentiment Rate'
-                                : 'Positive Sentiment Rate';
-
-                            const activeCount = isNeg
-                              ? cohortCounts.Negative
-                              : isNeu
-                                ? cohortCounts.Neutral
-                                : cohortCounts.Positive;
-
-                            // computation: kpi rate % = round((active / total) * 100)
-                            const kpiRate = cohortCounts.Total > 0
-                              ? Math.round((activeCount / cohortCounts.Total) * 100)
-                              : 0;
-
-                            const kpiTheme = isNeg ? 'rose' : isNeu ? 'slate' : 'blue';
-                            const kpiBadge = isFiltered ? `${filterSentiment} Focus` : null;
-                            const kpiBadgeType = isNeg ? 'negative' : isNeu ? 'neutral' : 'positive';
-
-                            return (
+                      <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2.5, minWidth: 0 }}>
+                        {/* 4-column balanced kpi cards */}
+                        {(() => {
+                          const posRate = cohortCounts.Total > 0 ? Math.round((cohortCounts.Positive / cohortCounts.Total) * 100) : 0;
+                          const negRate = cohortCounts.Total > 0 ? Math.round((cohortCounts.Negative / cohortCounts.Total) * 100) : 0;
+                          return (
+                            <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: 'repeat(2, 1fr)', xl: 'repeat(4, 1fr)' }, gap: 2 }}>
                               <ModernKpiCard
-                                title={kpiTitle}
-                                value={`${kpiRate}%`}
-                                badgeText={kpiBadge}
-                                badgeType={kpiBadgeType}
-                                borderColorTheme={kpiTheme}
-                                subtitle={`${activeCount} of ${cohortCounts.Total} cohort submissions`}
+                                title="Total Responses"
+                                value={total.toLocaleString()}
+                                icon={<GroupsIcon aria-hidden="true" />}
+                                borderColorTheme="gold"
+                                subtitle={
+                                  filterSentiment && filterSentiment !== 'All'
+                                    ? `${total} ${filterSentiment.toLowerCase()} of ${cohortCounts.Total} total`
+                                    : `${counts.Positive} pos · ${counts.Neutral} neu · ${counts.Negative} neg`
+                                }
                               />
-                            );
-                          })()}
-                          <ModernKpiCard
-                            title={filterSentiment && filterSentiment !== 'All' ? `${filterSentiment} Avg Rating` : 'Avg Satisfaction'}
-                            value={`${avgSatisfaction.toFixed(2)} ★`}
-                            badgeText={`${Math.round((avgSatisfaction / 5) * 100)}%`}
-                            highlighted={true}
-                            subtitle={filterSentiment && filterSentiment !== 'All' ? `Rating for ${filterSentiment.toLowerCase()} reviews` : 'Scale: 1.0 to 5.0 rating'}
-                          />
-                        </Box>
+                              <ModernKpiCard
+                                title="Positive Rate"
+                                value={`${posRate}%`}
+                                icon={<ThumbUpIcon aria-hidden="true" />}
+                                badgeText={filterSentiment === 'Positive' ? 'Focused' : null}
+                                badgeType="positive"
+                                borderColorTheme="emerald"
+                                subtitle={`${cohortCounts.Positive.toLocaleString()} of ${cohortCounts.Total.toLocaleString()} submissions`}
+                              />
+                              <ModernKpiCard
+                                title="Negative Rate"
+                                value={`${negRate}%`}
+                                icon={<ThumbDownIcon aria-hidden="true" />}
+                                badgeText={filterSentiment === 'Negative' ? 'Focused' : (negRate >= 30 ? 'Watch' : null)}
+                                badgeType="negative"
+                                borderColorTheme="rose"
+                                subtitle={`${cohortCounts.Negative.toLocaleString()} of ${cohortCounts.Total.toLocaleString()} submissions`}
+                              />
+                              <ModernKpiCard
+                                title={filterSentiment && filterSentiment !== 'All' ? `${filterSentiment} CSAT` : 'Avg Satisfaction'}
+                                value={`${avgSatisfaction.toFixed(2)} ★`}
+                                badgeText={`${Math.round((avgSatisfaction / 5) * 100)}%`}
+                                highlighted={true}
+                                subtitle={filterSentiment && filterSentiment !== 'All' ? `Avg for ${filterSentiment.toLowerCase()} reviews` : '1.0 to 5.0 CSAT scale'}
+                              />
+                            </Box>
+                          );
+                        })()}
 
                         {/* monthly sentiment chart */}
                         <Card elevation={0} sx={{
                           bgcolor: '#ffffff',
                           borderRadius: '16px',
-                          border: '1.5px solid #cbdbe9',
-                          borderTop: '3.5px solid #16324f',
+                          border: '1px solid #e2e8f0',
                           p: { xs: 2, sm: 2.5 },
-                          boxShadow: '0 2px 10px rgba(22, 50, 79, 0.03)',
+                          boxShadow: '0 2px 10px rgba(22, 50, 79, 0.04)',
                           display: 'flex',
                           flexDirection: 'column',
-                          transition: 'all 0.2s ease-in-out',
+                          flex: 1,
+                          transition: 'box-shadow 0.2s ease-in-out',
                           '&:hover': {
-                            boxShadow: '0 6px 20px rgba(22, 50, 79, 0.08)',
-                            borderColor: '#16324f',
+                            boxShadow: '0 6px 20px rgba(22, 50, 79, 0.07)',
                           }
                         }}>
                           {/* header */}
@@ -1755,14 +2076,30 @@ function SentimentDashboard() {
                           }}>
                             <Box>
                               <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap' }}>
-                                <Typography sx={{ fontFamily: T.font.family, fontSize: 14, fontWeight: 700, color: '#64748b' }}>
+                                <Typography sx={{ fontFamily: T.font.family, fontSize: 15.5, fontWeight: 800, color: '#16324f', letterSpacing: '-0.2px' }}>
                                   {filterSentiment && filterSentiment !== 'All'
-                                    ? `Monthly ${filterSentiment} Sentiment Trend`
-                                    : 'Monthly Sentiment Comparison'}
+                                    ? `Monthly ${filterSentiment} Trend`
+                                    : 'Monthly Sentiment Breakdown'}
                                 </Typography>
+                                {filterMonth && filterMonth !== 'All' && (
+                                  <Chip
+                                    label={`Month: ${filterMonth}`}
+                                    size="small"
+                                    onDelete={() => { setFilterMonth('All'); setPage(0); }}
+                                    sx={{
+                                      height: 22,
+                                      fontSize: 11,
+                                      fontWeight: 700,
+                                      fontFamily: T.font.family,
+                                      bgcolor: '#edf4fa',
+                                      color: '#16324f',
+                                      border: '1px solid #cbdbe9',
+                                    }}
+                                  />
+                                )}
                                 {filterSentiment && filterSentiment !== 'All' && (
                                   <Chip
-                                    label={`Showing ${filterSentiment} Only`}
+                                    label={`${filterSentiment} Only`}
                                     size="small"
                                     onDelete={() => { setFilterSentiment(''); setPage(0); }}
                                     sx={{
@@ -1783,29 +2120,36 @@ function SentimentDashboard() {
                                   />
                                 )}
                               </Box>
-                              <Box sx={{ display: 'flex', alignItems: 'baseline', gap: 1.2, mt: 0.4, flexWrap: 'wrap' }}>
-                                <Typography sx={{ fontFamily: T.font.family, fontSize: { xs: 24, sm: 28 }, fontWeight: 800, color: '#16324f', lineHeight: 1.1 }}>
-                                  {filterSentiment === 'Negative'
-                                    ? `${cohortCounts.Total > 0 ? Math.round((cohortCounts.Negative / cohortCounts.Total) * 100) : 0}% Negative Share`
-                                    : filterSentiment === 'Neutral'
-                                      ? `${cohortCounts.Total > 0 ? Math.round((cohortCounts.Neutral / cohortCounts.Total) * 100) : 0}% Neutral Share`
-                                      : `${cohortCounts.Total > 0 ? Math.round((cohortCounts.Positive / cohortCounts.Total) * 100) : 0}% Positive Share`}
-                                </Typography>
-                                <Typography sx={{ fontFamily: T.font.family, fontSize: 12.5, fontWeight: 600, color: '#64748b' }}>
-                                  {filterSentiment === 'Negative'
-                                    ? `(${cohortCounts.Negative} of ${cohortCounts.Total} submissions)`
-                                    : filterSentiment === 'Neutral'
-                                      ? `(${cohortCounts.Neutral} of ${cohortCounts.Total} submissions)`
-                                      : `(${cohortCounts.Positive} of ${cohortCounts.Total} submissions)`}
+                              <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.2, mt: 0.4, flexWrap: 'wrap' }}>
+                                {monthlyTrendSummary.delta !== null ? (
+                                  <Chip
+                                    size="small"
+                                    label={`${monthlyTrendSummary.delta >= 0 ? '↗ +' : '↘ '}${monthlyTrendSummary.delta}% ${filterSentiment || 'Positive'} share (${monthlyTrendSummary.latestMonth} vs ${monthlyTrendSummary.prevMonth})`}
+                                    sx={{
+                                      height: 22,
+                                      fontFamily: T.font.family,
+                                      fontSize: 11,
+                                      fontWeight: 700,
+                                      bgcolor: (filterSentiment === 'Negative' ? monthlyTrendSummary.delta <= 0 : monthlyTrendSummary.delta >= 0) ? '#ecfdf5' : '#fff1f2',
+                                      color: (filterSentiment === 'Negative' ? monthlyTrendSummary.delta <= 0 : monthlyTrendSummary.delta >= 0) ? '#047857' : '#be123c',
+                                      border: `1px solid ${(filterSentiment === 'Negative' ? monthlyTrendSummary.delta <= 0 : monthlyTrendSummary.delta >= 0) ? '#a7f3d0' : '#fecdd3'}`,
+                                    }}
+                                  />
+                                ) : null}
+                                <Typography sx={{ fontFamily: T.font.family, fontSize: 12, fontWeight: 500, color: '#64748b' }}>
+                                  {monthlyTrendSummary.peakMonth
+                                    ? `Peak volume in ${monthlyTrendSummary.peakMonth} (${monthlyTrendSummary.peakTotal}) · Click any month bar to filter`
+                                    : 'No monthly submissions recorded for the current filter scope'}
                                 </Typography>
                               </Box>
                             </Box>
 
-                            {/* percentage vs volume toggle */}
+                            {/* percentage stacked vs grouped volume toggle + year selector */}
                             <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap' }}>
                               <ToggleButtonGroup
                                 value={trendScaleMode}
                                 exclusive
+                                aria-label="Monthly chart scale mode"
                                 onChange={(e, newScale) => { if (newScale) setTrendScaleMode(newScale); }}
                                 size="small"
                                 sx={{
@@ -1818,8 +2162,8 @@ function SentimentDashboard() {
                                     fontSize: 11.5,
                                     fontWeight: 600,
                                     textTransform: 'none',
-                                    px: 1.2,
-                                    color: '#64748b',
+                                    px: 1.3,
+                                    color: '#475569',
                                     border: 'none',
                                     borderRadius: '9999px',
                                     '&.Mui-selected': {
@@ -1832,14 +2176,19 @@ function SentimentDashboard() {
                                   }
                                 }}
                               >
-                                <ToggleButton value="percent">% Share</ToggleButton>
+                                <ToggleButton value="percent">% Stacked</ToggleButton>
                                 <ToggleButton value="count">Counts</ToggleButton>
                               </ToggleButtonGroup>
 
-                              <FormControl size="small" sx={{ minWidth: 95 }}>
+                              <FormControl size="small" sx={{ minWidth: 98 }}>
                                 <Select
+                                  aria-label="Filter monthly chart by year"
                                   value={filterYear}
-                                  onChange={(e) => { setFilterYear(e.target.value); setPage(0); }}
+                                  onChange={(e) => {
+                                    setFilterYear(e.target.value);
+                                    setActiveDatePreset(e.target.value === 'All' ? 'all' : '');
+                                    setPage(0);
+                                  }}
                                   sx={{
                                     height: 32,
                                     borderRadius: '9999px',
@@ -1847,8 +2196,8 @@ function SentimentDashboard() {
                                     fontWeight: 700,
                                     fontSize: 11.5,
                                     bgcolor: '#f8fafc',
-                                    color: '#334155',
-                                    '& fieldset': { borderColor: '#e2e8f0' }
+                                    color: '#16324f',
+                                    '& fieldset': { borderColor: '#cbdbe9' }
                                   }}
                                 >
                                   <MenuItem value="All" sx={{ fontFamily: T.font.family, fontSize: 12, fontWeight: 600 }}>All Years</MenuItem>
@@ -1861,32 +2210,24 @@ function SentimentDashboard() {
                           </Box>
 
                           {/* monthly chart */}
-                          <Box sx={{ width: '100%', height: 340, mt: 0.5 }}>
+                          <Box sx={{ width: '100%', height: 345, mt: 0.5 }}>
                             <ResponsiveContainer width="100%" height="100%">
                               <BarChart
                                 data={divergingTrendData}
-                                margin={{ top: 15, right: 15, left: -10, bottom: 5 }}
-                                barGap={5}
-                                barCategoryGap="16%"
+                                margin={{ top: 12, right: 12, left: -12, bottom: 5 }}
+                                barGap={trendScaleMode === 'percent' ? 0 : 4}
+                                barCategoryGap={trendScaleMode === 'percent' ? '28%' : '18%'}
                                 style={{ cursor: 'pointer' }}
                                 onClick={(state) => {
                                   if (state && state.activeLabel) {
                                     const monthName = state.activeLabel;
-                                    const mIdx = MONTH_NAMES.indexOf(monthName);
-                                    if (mIdx !== -1) {
-                                      const targetYr = filterYear === 'All' ? '2026' : (filterYear || '2026');
-                                      const mm = String(mIdx + 1).padStart(2, '0');
-                                      const startD = `${targetYr}-${mm}-01`;
-                                      const lastDay = new Date(parseInt(targetYr, 10), mIdx + 1, 0).getDate();
-                                      const endD = `${targetYr}-${mm}-${String(lastDay).padStart(2, '0')}`;
-                                      if (startDate === startD && endDate === endD) {
-                                        setStartDate('');
-                                        setEndDate('');
-                                      } else {
-                                        setStartDate(startD);
-                                        setEndDate(endD);
-                                        setFilterQuarter('All');
-                                      }
+                                    if (MONTH_NAMES.includes(monthName)) {
+                                      // sync bar click directly with filterMonth so bar highlight + table pill stay aligned
+                                      setFilterMonth(prev => (prev === monthName ? 'All' : monthName));
+                                      setStartDate('');
+                                      setEndDate('');
+                                      setFilterQuarter('All');
+                                      setActiveDatePreset('');
                                       setPage(0);
                                     }
                                   }
@@ -1898,7 +2239,6 @@ function SentimentDashboard() {
                                     <stop offset="0%" stopColor="#10b981" stopOpacity={0.95} />
                                     <stop offset="100%" stopColor="#34d399" stopOpacity={0.9} />
                                   </linearGradient>
-                                  {/* positive highlight */}
                                   <linearGradient id="barVibrantGreen" x1="0" y1="0" x2="0" y2="1">
                                     <stop offset="0%" stopColor="#059669" stopOpacity={1} />
                                     <stop offset="100%" stopColor="#10b981" stopOpacity={0.95} />
@@ -1907,12 +2247,11 @@ function SentimentDashboard() {
                                   {/* neutral gradient */}
                                   <linearGradient id="barDarkSlate" x1="0" y1="0" x2="0" y2="1">
                                     <stop offset="0%" stopColor="#64748b" stopOpacity={0.92} />
-                                    <stop offset="100%" stopColor="#cbd5e1" stopOpacity={0.9} />
+                                    <stop offset="100%" stopColor="#94a3b8" stopOpacity={0.9} />
                                   </linearGradient>
-                                  {/* neutral highlight */}
                                   <linearGradient id="barVibrantSlate" x1="0" y1="0" x2="0" y2="1">
                                     <stop offset="0%" stopColor="#475569" stopOpacity={1} />
-                                    <stop offset="100%" stopColor="#94a3b8" stopOpacity={0.95} />
+                                    <stop offset="100%" stopColor="#64748b" stopOpacity={0.95} />
                                   </linearGradient>
 
                                   {/* negative gradient */}
@@ -1920,28 +2259,27 @@ function SentimentDashboard() {
                                     <stop offset="0%" stopColor="#f43f5e" stopOpacity={0.95} />
                                     <stop offset="100%" stopColor="#fb7185" stopOpacity={0.9} />
                                   </linearGradient>
-                                  {/* negative highlight */}
                                   <linearGradient id="barVibrantRose" x1="0" y1="0" x2="0" y2="1">
                                     <stop offset="0%" stopColor="#e11d48" stopOpacity={1} />
                                     <stop offset="100%" stopColor="#f43f5e" stopOpacity={0.95} />
                                   </linearGradient>
                                 </defs>
                                 <CartesianGrid strokeDasharray="3 3" vertical={false} stroke={T.surface.borderLight} />
-                                <XAxis dataKey="month" tick={{ fontFamily: T.font.family, fontSize: 12, fill: T.text.secondary, fontWeight: 700 }} />
+                                <XAxis dataKey="month" tick={{ fontFamily: T.font.family, fontSize: 12, fill: '#475569', fontWeight: 700 }} />
 
                                 {trendScaleMode === 'percent' ? (
                                   <YAxis
                                     domain={[0, 100]}
                                     ticks={[0, 25, 50, 75, 100]}
                                     tickFormatter={(val) => `${val}%`}
-                                    tick={{ fontFamily: T.font.family, fontSize: 11, fill: T.text.secondary, fontWeight: 600 }}
+                                    tick={{ fontFamily: T.font.family, fontSize: 11, fill: '#64748b', fontWeight: 600 }}
                                     allowDecimals={false}
                                   />
                                 ) : (
                                   <YAxis
                                     domain={[0, maxVolume]}
                                     tickFormatter={(val) => val}
-                                    tick={{ fontFamily: T.font.family, fontSize: 11, fill: T.text.secondary, fontWeight: 600 }}
+                                    tick={{ fontFamily: T.font.family, fontSize: 11, fill: '#64748b', fontWeight: 600 }}
                                     allowDecimals={false}
                                   />
                                 )}
@@ -1956,35 +2294,39 @@ function SentimentDashboard() {
 
                                 {(!filterSentiment || filterSentiment === 'All' || filterSentiment === 'Positive') && (
                                   <Bar
+                                    stackId={trendScaleMode === 'percent' && (!filterSentiment || filterSentiment === 'All') ? 'sentimentShare' : undefined}
                                     dataKey={trendScaleMode === 'percent' ? 'posPct' : 'Positive'}
                                     name={trendScaleMode === 'percent' ? 'Positive (%)' : 'Positive'}
                                     fill={filterSentiment === 'Positive' ? 'url(#barVibrantGreen)' : 'url(#barDarkGreen)'}
-                                    stroke={filterSentiment === 'Positive' ? '#047857' : '#10b981'}
-                                    strokeWidth={filterSentiment === 'Positive' ? 1.5 : 1}
-                                    shape={renderPillBar}
-                                    barSize={filterSentiment ? 36 : 20}
+                                    stroke={filterSentiment === 'Positive' ? '#047857' : '#ffffff'}
+                                    strokeWidth={trendScaleMode === 'percent' ? 1 : (filterSentiment === 'Positive' ? 1.5 : 0)}
+                                    shape={trendScaleMode === 'percent' && (!filterSentiment || filterSentiment === 'All') ? undefined : renderCleanBar}
+                                    barSize={trendScaleMode === 'percent' ? 30 : (filterSentiment ? 32 : 16)}
                                   />
                                 )}
                                 {(!filterSentiment || filterSentiment === 'All' || filterSentiment === 'Neutral') && (
                                   <Bar
+                                    stackId={trendScaleMode === 'percent' && (!filterSentiment || filterSentiment === 'All') ? 'sentimentShare' : undefined}
                                     dataKey={trendScaleMode === 'percent' ? 'neuPct' : 'Neutral'}
                                     name={trendScaleMode === 'percent' ? 'Neutral (%)' : 'Neutral'}
                                     fill={filterSentiment === 'Neutral' ? 'url(#barVibrantSlate)' : 'url(#barDarkSlate)'}
-                                    stroke={filterSentiment === 'Neutral' ? '#334155' : '#94a3b8'}
-                                    strokeWidth={filterSentiment === 'Neutral' ? 1.5 : 1}
-                                    shape={renderPillBar}
-                                    barSize={filterSentiment ? 36 : 20}
+                                    stroke={filterSentiment === 'Neutral' ? '#334155' : '#ffffff'}
+                                    strokeWidth={trendScaleMode === 'percent' ? 1 : (filterSentiment === 'Neutral' ? 1.5 : 0)}
+                                    shape={trendScaleMode === 'percent' && (!filterSentiment || filterSentiment === 'All') ? undefined : renderCleanBar}
+                                    barSize={trendScaleMode === 'percent' ? 30 : (filterSentiment ? 32 : 16)}
                                   />
                                 )}
                                 {(!filterSentiment || filterSentiment === 'All' || filterSentiment === 'Negative') && (
                                   <Bar
+                                    stackId={trendScaleMode === 'percent' && (!filterSentiment || filterSentiment === 'All') ? 'sentimentShare' : undefined}
                                     dataKey={trendScaleMode === 'percent' ? 'negPct' : 'rawNegative'}
                                     name={trendScaleMode === 'percent' ? 'Negative (%)' : 'Negative'}
                                     fill={filterSentiment === 'Negative' ? 'url(#barVibrantRose)' : 'url(#barDarkRose)'}
-                                    stroke={filterSentiment === 'Negative' ? '#be123c' : '#f43f5e'}
-                                    strokeWidth={filterSentiment === 'Negative' ? 1.5 : 1}
-                                    shape={renderPillBar}
-                                    barSize={filterSentiment ? 36 : 20}
+                                    stroke={filterSentiment === 'Negative' ? '#be123c' : '#ffffff'}
+                                    strokeWidth={trendScaleMode === 'percent' ? 1 : (filterSentiment === 'Negative' ? 1.5 : 0)}
+                                    shape={trendScaleMode === 'percent' && (!filterSentiment || filterSentiment === 'All') ? undefined : renderCleanBar}
+                                    radius={trendScaleMode === 'percent' && (!filterSentiment || filterSentiment === 'All') ? [5, 5, 0, 0] : undefined}
+                                    barSize={trendScaleMode === 'percent' ? 30 : (filterSentiment ? 32 : 16)}
                                   />
                                 )}
                               </BarChart>
@@ -1993,8 +2335,8 @@ function SentimentDashboard() {
                         </Card>
                       </Box>
 
-                      {/* category donut breakdown */}
-                      <Box sx={{ height: '87%' }}>
+                      {/* category donut breakdown — full 100% height alignment */}
+                      <Box sx={{ height: '100%' }}>
                         <SourceSentimentBreakdownCard
                           totalSurveys={sourceCardSentimentData.total}
                           positiveCount={sourceCardSentimentData.positive}
@@ -2002,7 +2344,13 @@ function SentimentDashboard() {
                           negativeCount={sourceCardSentimentData.negative}
                           categoryBreakdown={categoryBreakdownData}
                           selectedCategory={sourceCategoryFilter}
-                          onCategoryChange={setSourceCategoryFilter}
+                          onCategoryChange={(cat) => {
+                            setSourceCategoryFilter(cat);
+                            if (cat === 'All Categories' && filterCategory) {
+                              setFilterCategory('');
+                              setPage(0);
+                            }
+                          }}
                           categoryOptions={['All Categories', 'Facilities', 'Staff', 'Collection']}
                           onViewReportsClick={handleScrollToReviewTable}
                         />
@@ -2011,12 +2359,12 @@ function SentimentDashboard() {
 
 
                     {/* patron comments */}
-                    <Card elevation={0} sx={{
+                    <Card id="comments-section" elevation={0} sx={{
                       ...cardShellSx,
+                      scrollMarginTop: '115px',
                       mb: 3,
-                      border: '1.5px solid #cbdbe9',
-                      borderTop: '3.5px solid #16324f',
-                      boxShadow: '0 2px 12px rgba(22, 50, 79, 0.04)',
+                      border: '1px solid #e2e8f0',
+                      boxShadow: '0 2px 10px rgba(22, 50, 79, 0.04)',
                     }}>
                       <Box sx={{ ...sectionHeaderSx, flexWrap: 'wrap', gap: 1.5 }}>
                         <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.2 }}>
@@ -2030,11 +2378,11 @@ function SentimentDashboard() {
                             justifyContent: 'center',
                             '& svg': { fontSize: 19 }
                           }}>
-                            <RateReviewIcon />
+                            <RateReviewIcon aria-hidden="true" />
                           </Box>
                           <Box>
                             <Typography sx={{ ...sectionTitleSx, color: '#16324f' }}>Top Patron Comments</Typography>
-                            <Typography sx={sectionSubtitleSx}>Top 5 high-impact positive commendations and critical negative feedback</Typography>
+                            <Typography sx={sectionSubtitleSx}>Top 5 high-impact positive and negative comments — click any comment to inspect ratings</Typography>
                           </Box>
                         </Box>
 
@@ -2042,6 +2390,7 @@ function SentimentDashboard() {
                           <ToggleButtonGroup
                             value={(filterSentiment && (filterSentiment === 'Positive' || filterSentiment === 'Negative')) ? filterSentiment.toLowerCase() : commentsView}
                             exclusive
+                            aria-label="Filter top comments view"
                             onChange={(e, val) => {
                               if (val) {
                                 if (filterSentiment && (filterSentiment === 'Positive' || filterSentiment === 'Negative')) {
@@ -2065,7 +2414,7 @@ function SentimentDashboard() {
                                 textTransform: 'none',
                                 px: 1.2,
                                 py: 0.2,
-                                color: '#64748b',
+                                color: '#475569',
                                 border: 'none',
                                 borderRadius: '9999px',
                                 '&.Mui-selected': {
@@ -2082,11 +2431,11 @@ function SentimentDashboard() {
                               Both Views ({topPositive.length + topNegative.length})
                             </ToggleButton>
                             <ToggleButton value="positive">
-                              <ThumbUpIcon sx={{ fontSize: 12, mr: 0.5, color: '#107c41' }} />
+                              <ThumbUpIcon sx={{ fontSize: 12, mr: 0.5, color: '#107c41' }} aria-hidden="true" />
                               Positive ({topPositive.length})
                             </ToggleButton>
                             <ToggleButton value="negative">
-                              <ThumbDownIcon sx={{ fontSize: 12, mr: 0.5, color: '#be123c' }} />
+                              <ThumbDownIcon sx={{ fontSize: 12, mr: 0.5, color: '#be123c' }} aria-hidden="true" />
                               Negative ({topNegative.length})
                             </ToggleButton>
                           </ToggleButtonGroup>
@@ -2113,6 +2462,7 @@ function SentimentDashboard() {
                                   title="Top 5 Positive Comments"
                                   rows={topPositive}
                                   type="positive"
+                                  onInspectComment={(row) => setInspectedReview(row)}
                                 />
                               )}
                               {(activeView === 'all' || activeView === 'negative') && (
@@ -2120,6 +2470,7 @@ function SentimentDashboard() {
                                   title="Top 5 Negative Comments"
                                   rows={topNegative}
                                   type="negative"
+                                  onInspectComment={(row) => setInspectedReview(row)}
                                 />
                               )}
                             </Box>
@@ -2129,18 +2480,18 @@ function SentimentDashboard() {
                     </Card>
 
                     {/* recommendations */}
-                    <Card elevation={0} sx={{
+                    <Card id="recommendations-section" elevation={0} sx={{
                       ...cardShellSx,
+                      scrollMarginTop: '115px',
                       mb: 3.5,
-                      border: '1.5px solid #fed7aa',
-                      borderTop: '3.5px solid #f69d1b',
-                      boxShadow: '0 2px 12px rgba(246, 157, 27, 0.04)',
+                      border: '1px solid #e2e8f0',
+                      boxShadow: '0 2px 10px rgba(22, 50, 79, 0.04)',
                     }}>
                       <Box sx={{ ...sectionHeaderSx, flexWrap: 'wrap', gap: 1.5 }}>
                         <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.2 }}>
                           <Box sx={{
                             bgcolor: '#fff7ed',
-                            color: '#ea580c',
+                            color: '#c2410c',
                             p: 0.55,
                             borderRadius: '8px',
                             display: 'flex',
@@ -2148,7 +2499,7 @@ function SentimentDashboard() {
                             justifyContent: 'center',
                             '& svg': { fontSize: 18 }
                           }}>
-                            <LightbulbIcon />
+                            <LightbulbIcon aria-hidden="true" />
                           </Box>
                           <Box>
                             <Typography sx={{ ...sectionTitleSx, color: '#16324f' }}>Service Improvement Recommendations</Typography>
@@ -2160,14 +2511,17 @@ function SentimentDashboard() {
                           <Typography sx={{
                             fontFamily: T.font.family,
                             fontSize: 11.5,
-                            color: '#475569',
-                            bgcolor: '#f1f5f9',
+                            color: categoryStats.length > 0 ? '#475569' : '#047857',
+                            bgcolor: categoryStats.length > 0 ? '#f1f5f9' : '#ecfdf5',
+                            border: `1px solid ${categoryStats.length > 0 ? '#e2e8f0' : '#a7f3d0'}`,
                             fontWeight: 700,
                             px: 1.5,
                             py: 0.35,
                             borderRadius: '9999px',
                           }}>
-                            {categoryStats.length} {categoryStats.length === 1 ? 'Category Flagged' : 'Categories Flagged'}
+                            {categoryStats.length === 0
+                              ? (filtered.length > 0 ? 'All Clear' : 'No Flagged Areas')
+                              : `${categoryStats.length} ${categoryStats.length === 1 ? 'Topic Flagged' : 'Topics Flagged'}`}
                           </Typography>
 
                           {filterCategory && (
@@ -2203,57 +2557,111 @@ function SentimentDashboard() {
                       </Box>
 
                       <CardContent sx={{ p: { xs: 2, sm: 2.5 } }}>
-                        <Box sx={{
-                          display: 'grid',
-                          gridTemplateColumns: { xs: '1fr', md: 'repeat(3, 1fr)' },
-                          gap: 2.5,
-                          alignItems: 'stretch',
-                        }}>
-                          {categoryStats.map((c, idx) => (
-                            <RecommendationCard
-                              key={c.id || idx}
-                              stat={c}
-                              isFiltered={filterCategory === c.category}
-                              onFilterCategory={(cat) => {
-                                if (filterCategory === cat) {
+                        {categoryStats.length === 0 ? (
+                          <Box sx={{
+                            py: 4.5,
+                            px: 2.5,
+                            textAlign: 'center',
+                            bgcolor: filtered.length > 0 ? '#f0fdf4' : '#f8fafc',
+                            borderRadius: 3,
+                            border: `1.5px dashed ${filtered.length > 0 ? '#bbf7d0' : '#e2e8f0'}`,
+                            display: 'flex',
+                            flexDirection: 'column',
+                            alignItems: 'center',
+                            gap: 1,
+                          }}>
+                            {filtered.length > 0 ? (
+                              <>
+                                <CheckCircleOutlineIcon sx={{ fontSize: 34, color: '#107c41' }} aria-hidden="true" />
+                                <Typography sx={{ fontFamily: T.font.family, fontWeight: 800, fontSize: 14.5, color: '#065f46' }}>
+                                  No Negative Service Issues Flagged
+                                </Typography>
+                                <Typography sx={{ fontFamily: T.font.family, fontSize: 12.5, color: '#475569', maxWidth: 460 }}>
+                                  There are no negative written comments matching the current filter criteria.
+                                </Typography>
+                              </>
+                            ) : (
+                              <>
+                                <InboxIcon sx={{ fontSize: 34, color: '#64748b' }} aria-hidden="true" />
+                                <Typography sx={{ fontFamily: T.font.family, fontWeight: 800, fontSize: 14.5, color: '#334155' }}>
+                                  No Matching Records to Analyze
+                                </Typography>
+                                <Typography sx={{ fontFamily: T.font.family, fontSize: 12.5, color: '#64748b', maxWidth: 440 }}>
+                                  No survey responses match your active filters. Reset or broaden your filters to view recommendations.
+                                </Typography>
+                                {hasActiveFilter && (
+                                  <Button
+                                    size="small"
+                                    variant="outlined"
+                                    onClick={handleClear}
+                                    startIcon={<RestartAltIcon sx={{ fontSize: 15 }} />}
+                                    sx={{ mt: 0.5, borderRadius: '9999px', textTransform: 'none', fontFamily: T.font.family, fontWeight: 700, fontSize: 12, borderColor: '#cbdbe9', color: '#16324f' }}
+                                  >
+                                    Reset All Filters
+                                  </Button>
+                                )}
+                              </>
+                            )}
+                          </Box>
+                        ) : (
+                          <Box sx={{
+                            display: 'grid',
+                            gridTemplateColumns: {
+                              xs: '1fr',
+                              md: categoryStats.length === 1 ? '1fr' : categoryStats.length === 2 ? 'repeat(2, 1fr)' : 'repeat(3, 1fr)'
+                            },
+                            gap: 2.5,
+                            alignItems: 'stretch',
+                          }}>
+                            {categoryStats.map((c, idx) => (
+                              <RecommendationCard
+                                key={c.id || idx}
+                                stat={c}
+                                isFiltered={filterCategory === c.category}
+                                onFilterCategory={(cat) => {
+                                  if (filterCategory === cat) {
+                                    setFilterCategory('');
+                                  } else if (cat && cat !== 'Other/Uncategorized') {
+                                    setFilterCategory(cat);
+                                    handleScrollToReviewTable();
+                                  }
+                                  setPage(0);
+                                }}
+                                onClearFilter={() => {
                                   setFilterCategory('');
-                                } else if (cat && cat !== 'Other/Uncategorized') {
-                                  setFilterCategory(cat);
-                                  handleScrollToReviewTable();
-                                }
-                                setPage(0);
-                              }}
-                              onClearFilter={() => {
-                                setFilterCategory('');
-                                setPage(0);
-                              }}
-                            />
-                          ))}
-                        </Box>
+                                  setPage(0);
+                                }}
+                              />
+                            ))}
+                          </Box>
+                        )}
                       </CardContent>
                     </Card>
 
                     {/* word cloud */}
-                    <WordCloudSection
-                      words={wordCloudWords}
-                      selectedWordFilter={selectedWordFilter}
-                      onSelectWord={handleSelectWord}
-                      onClearWordFilter={handleClearWordFilter}
-                    />
+                    <Box id="keywords-section" sx={{ scrollMarginTop: '115px' }}>
+                      <WordCloudSection
+                        words={wordCloudWords}
+                        selectedWordFilter={selectedWordFilter}
+                        onSelectWord={handleSelectWord}
+                        onClearWordFilter={handleClearWordFilter}
+                        onJumpToTable={handleScrollToReviewTable}
+                      />
+                    </Box>
 
                     {/* survey reviews table */}
                     <Paper id="review-table-section" elevation={0} sx={{
-                      borderRadius: 3.5,
+                      scrollMarginTop: '115px',
+                      borderRadius: 3,
                       bgcolor: '#ffffff',
-                      border: '1.5px solid #fed7aa',
-                      borderTop: '3.5px solid #f69d1b',
-                      boxShadow: '0 2px 12px rgba(246, 157, 27, 0.04)',
+                      border: '1px solid #e2e8f0',
+                      boxShadow: '0 2px 10px rgba(22, 50, 79, 0.04)',
                       overflow: 'hidden',
                       p: { xs: 2, md: 3 },
                       mb: 3,
                     }}>
                       {/* table controls */}
-                      <Box sx={{ mb: 2.5, display: 'flex', flexDirection: 'column', gap: 1.8 }}>
+                      <Box sx={{ mb: 2, display: 'flex', flexDirection: 'column', gap: 1.6 }}>
                         {/* title and actions */}
                         <Box sx={{
                           display: 'flex',
@@ -2271,7 +2679,7 @@ function SentimentDashboard() {
                                 color: '#16324f',
                                 letterSpacing: '-0.3px'
                               }}>
-                                Patron Review Submissions Table
+                                Patron Review Submissions
                               </Typography>
                               {filterCategory && (() => {
                                 const catToken = T.category[filterCategory] || T.category['Other/Uncategorized'];
@@ -2297,7 +2705,7 @@ function SentimentDashboard() {
                               })()}
                               {selectedWordFilter && (
                                 <Chip
-                                  label={`Word: "${selectedWordFilter}"`}
+                                  label={`Keyword: "${selectedWordFilter}"`}
                                   size="small"
                                   onDelete={() => setSelectedWordFilter('')}
                                   sx={{
@@ -2331,15 +2739,15 @@ function SentimentDashboard() {
                               )}
                             </Box>
                             <Typography sx={{ fontFamily: T.font.family, fontSize: 12.5, color: '#64748b', mt: 0.3 }}>
-                              Audited survey responses, academic units, ratings, and sentiment classifications
+                              Click any row to inspect full verbatim feedback and Q1–Q10 CSAT scores
                             </Typography>
                           </Box>
 
                           {/* search and export */}
                           <Box sx={{ display: 'flex', gap: 1.2, alignItems: 'center', flexWrap: 'wrap', width: { xs: '100%', sm: 'auto' } }}>
-                            {/* search input box for ft */}
                             <TextField
                               size="small"
+                              aria-label="Search reviews table"
                               placeholder="Search comments, course, or college..."
                               value={tableSearchQuery}
                               onChange={(e) => {
@@ -2349,19 +2757,24 @@ function SentimentDashboard() {
                               InputProps={{
                                 startAdornment: (
                                   <InputAdornment position="start">
-                                    <SearchIcon sx={{ fontSize: 18, color: '#94a3b8' }} />
+                                    <SearchIcon sx={{ fontSize: 18, color: '#64748b' }} aria-hidden="true" />
                                   </InputAdornment>
                                 ),
                                 endAdornment: tableSearchQuery ? (
                                   <InputAdornment position="end">
-                                    <IconButton size="small" onClick={() => { setTableSearchQuery(''); setPage(0); }} sx={{ p: 0.3 }}>
-                                      <ClearIcon sx={{ fontSize: 15, color: '#94a3b8' }} />
+                                    <IconButton
+                                      size="small"
+                                      aria-label="Clear search query"
+                                      onClick={() => { setTableSearchQuery(''); setPage(0); }}
+                                      sx={{ p: 0.3 }}
+                                    >
+                                      <ClearIcon sx={{ fontSize: 15, color: '#64748b' }} />
                                     </IconButton>
                                   </InputAdornment>
                                 ) : null,
                               }}
                               sx={{
-                                minWidth: { xs: '100%', sm: 260, md: 300 },
+                                minWidth: { xs: '100%', sm: 260, md: 310 },
                                 '& .MuiOutlinedInput-root': {
                                   borderRadius: '10px',
                                   bgcolor: '#f8fafc',
@@ -2375,7 +2788,6 @@ function SentimentDashboard() {
                               }}
                             />
 
-                            {/* export button */}
                             <Button
                               variant="outlined"
                               size="small"
@@ -2396,10 +2808,49 @@ function SentimentDashboard() {
                                 '&:hover': { bgcolor: '#d4f4e2', borderColor: '#107c41' }
                               }}
                             >
-                              Export View (.xlsx)
+                              Export Filtered (.xlsx)
                             </Button>
+                          </Box>
+                        </Box>
 
-                            {selectedRowIds.length > 0 && (
+                        {/* transparent bulk selection bar (persists across pages) */}
+                        {selectedRowIds.length > 0 && (
+                          <Box sx={{
+                            display: 'flex',
+                            alignItems: 'center',
+                            justifyContent: 'space-between',
+                            flexWrap: 'wrap',
+                            gap: 1.2,
+                            px: 2,
+                            py: 1.1,
+                            borderRadius: '10px',
+                            bgcolor: '#edf4fa',
+                            border: '1px solid #cbdbe9',
+                          }}>
+                            <Typography sx={{ fontFamily: T.font.family, fontSize: 13, fontWeight: 700, color: '#16324f' }}>
+                              {selectedRowIds.length} {selectedRowIds.length === 1 ? 'review' : 'reviews'} selected
+                              <Typography component="span" sx={{ fontSize: 12, fontWeight: 500, color: '#475569', ml: 0.8 }}>
+                                (selection persists across pages)
+                              </Typography>
+                            </Typography>
+                            <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+                              <Button
+                                size="small"
+                                variant="outlined"
+                                onClick={() => setSelectedRowIds([])}
+                                sx={{
+                                  borderRadius: '8px',
+                                  textTransform: 'none',
+                                  fontFamily: T.font.family,
+                                  fontWeight: 700,
+                                  fontSize: 12,
+                                  borderColor: '#cbdbe9',
+                                  color: '#16324f',
+                                  bgcolor: '#ffffff',
+                                }}
+                              >
+                                Clear Selection
+                              </Button>
                               <Button
                                 variant="contained"
                                 color="error"
@@ -2412,21 +2863,19 @@ function SentimentDashboard() {
                                   fontWeight: 700,
                                   fontFamily: T.font.family,
                                   fontSize: 12,
-                                  height: 36,
                                   px: 1.8,
                                   bgcolor: '#e11d48',
-                                  boxShadow: '0 2px 8px rgba(225, 29, 72, 0.25)',
-                                  whiteSpace: 'nowrap',
+                                  boxShadow: '0 2px 6px rgba(225, 29, 72, 0.22)',
                                   '&:hover': { bgcolor: '#be123c' }
                                 }}
                               >
                                 Delete Selected ({selectedRowIds.length})
                               </Button>
-                            )}
+                            </Box>
                           </Box>
-                        </Box>
+                        )}
 
-                        {/* month filter pills */}
+                        {/* month filter pills (synced with monthly bar chart clicks) */}
                         <Box sx={{
                           display: 'flex',
                           alignItems: 'center',
@@ -2439,6 +2888,7 @@ function SentimentDashboard() {
                           <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.7, flexWrap: 'wrap' }}>
                             <Button
                               size="small"
+                              aria-pressed={filterMonth === 'All'}
                               onClick={() => { setFilterMonth('All'); setPage(0); }}
                               sx={{
                                 borderRadius: '9999px',
@@ -2466,7 +2916,17 @@ function SentimentDashboard() {
                                 <Button
                                   key={m}
                                   size="small"
-                                  onClick={() => { setFilterMonth(isSelected ? 'All' : m); setPage(0); }}
+                                  aria-pressed={isSelected}
+                                  onClick={() => {
+                                    setFilterMonth(isSelected ? 'All' : m);
+                                    if (!isSelected) {
+                                      setStartDate('');
+                                      setEndDate('');
+                                      setFilterQuarter('All');
+                                      setActiveDatePreset('');
+                                    }
+                                    setPage(0);
+                                  }}
                                   sx={{
                                     borderRadius: '9999px',
                                     textTransform: 'none',
@@ -2480,7 +2940,7 @@ function SentimentDashboard() {
                                     boxShadow: 'none',
                                     ...(isSelected
                                       ? { bgcolor: '#16324f', color: '#ffffff', '&:hover': { bgcolor: '#0e2237' } }
-                                      : { bgcolor: '#edf2f7', color: c > 0 ? '#334155' : '#94a3b8', border: 'none', '&:hover': { bgcolor: '#e2e8f0' } }
+                                      : { bgcolor: '#edf2f7', color: c > 0 ? '#334155' : '#64748b', opacity: c > 0 ? 1 : 0.72, border: 'none', '&:hover': { bgcolor: '#e2e8f0' } }
                                     )
                                   }}
                                 >
@@ -2490,8 +2950,8 @@ function SentimentDashboard() {
                             })}
                           </Box>
 
-                          <Typography sx={{ fontFamily: T.font.family, fontSize: 12, color: '#64748b', fontWeight: 600 }}>
-                            Showing <strong>{reviewRows.length}</strong> matching review{reviewRows.length === 1 ? '' : 's'}
+                          <Typography sx={{ fontFamily: T.font.family, fontSize: 12, color: '#475569', fontWeight: 600 }}>
+                            Showing <strong>{reviewRows.length.toLocaleString()}</strong> matching review{reviewRows.length === 1 ? '' : 's'}
                           </Typography>
                         </Box>
                       </Box>
@@ -2502,12 +2962,11 @@ function SentimentDashboard() {
                         sx={{
                           overflowX: 'auto',
                           borderRadius: '12px',
-                          border: '1.5px solid #cbdbe9',
+                          border: '1px solid #cbdbe9',
                           bgcolor: '#ffffff',
-                          boxShadow: '0 2px 8px rgba(22, 50, 79, 0.03)',
                         }}
                       >
-                        <Table size="small" sx={{ minWidth: 920, borderCollapse: 'separate', borderSpacing: 0 }}>
+                        <Table size="small" sx={{ minWidth: 980, borderCollapse: 'separate', borderSpacing: 0 }}>
                           <TableHead>
                             {/* section headers */}
                             <TableRow sx={{
@@ -2526,23 +2985,23 @@ function SentimentDashboard() {
                             }}>
                               <TableCell colSpan={3} sx={{ color: '#16324f', borderRight: '2px solid #cbdbe9 !important' }}>
                                 <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.7 }}>
-                                  <PersonOutlineIcon sx={{ fontSize: 15, color: '#16324f' }} />
+                                  <PersonOutlineIcon sx={{ fontSize: 15, color: '#16324f' }} aria-hidden="true" />
                                   <Typography sx={{ fontFamily: T.font.family, fontSize: 11, fontWeight: 800, color: '#16324f', letterSpacing: '0.5px' }}>
                                     Patron Identity
                                   </Typography>
                                 </Box>
                               </TableCell>
-                              <TableCell sx={{ color: '#334155', borderRight: '2px solid #cbdbe9 !important' }}>
+                              <TableCell colSpan={2} sx={{ color: '#334155', borderRight: '2px solid #cbdbe9 !important' }}>
                                 <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.7 }}>
-                                  <ChatBubbleOutlineIcon sx={{ fontSize: 15, color: '#334155' }} />
+                                  <ChatBubbleOutlineIcon sx={{ fontSize: 15, color: '#334155' }} aria-hidden="true" />
                                   <Typography sx={{ fontFamily: T.font.family, fontSize: 11, fontWeight: 800, color: '#334155', letterSpacing: '0.5px' }}>
-                                    Feedback Response
+                                    Feedback & CSAT Rating
                                   </Typography>
                                 </Box>
                               </TableCell>
                               <TableCell colSpan={2} sx={{ color: '#16324f', borderRight: '2px solid #cbdbe9 !important' }}>
                                 <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.7 }}>
-                                  <CategoryIcon sx={{ fontSize: 15, color: '#16324f' }} />
+                                  <CategoryIcon sx={{ fontSize: 15, color: '#16324f' }} aria-hidden="true" />
                                   <Typography sx={{ fontFamily: T.font.family, fontSize: 11, fontWeight: 800, color: '#16324f', letterSpacing: '0.5px' }}>
                                     Sentiment & Classification
                                   </Typography>
@@ -2550,7 +3009,7 @@ function SentimentDashboard() {
                               </TableCell>
                               <TableCell colSpan={2} sx={{ color: '#334155', borderRight: 'none !important' }}>
                                 <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.7 }}>
-                                  <EventNoteIcon sx={{ fontSize: 15, color: '#334155' }} />
+                                  <EventNoteIcon sx={{ fontSize: 15, color: '#334155' }} aria-hidden="true" />
                                   <Typography sx={{ fontFamily: T.font.family, fontSize: 11, fontWeight: 800, color: '#334155', letterSpacing: '0.5px' }}>
                                     Audit & Actions
                                   </Typography>
@@ -2578,49 +3037,56 @@ function SentimentDashboard() {
                               <TableCell padding="checkbox" sx={{ width: 44, py: 1, borderRight: '1px solid #e2e8f0' }}>
                                 <Checkbox
                                   size="small"
+                                  inputProps={{ 'aria-label': 'Select all reviews on current page' }}
                                   checked={isAllPageSelected}
                                   indeterminate={isSomePageSelected}
                                   onChange={handleSelectAllOnPage}
-                                  sx={{ color: '#cbd5e1', p: 0.5, '&.Mui-checked': { color: '#16324f' }, '&.MuiCheckbox-indeterminate': { color: '#16324f' } }}
+                                  sx={{ color: '#94a3b8', p: 0.5, '&.Mui-checked': { color: '#16324f' }, '&.MuiCheckbox-indeterminate': { color: '#16324f' } }}
                                 />
                               </TableCell>
-                              <TableCell sx={{ width: 115, borderRight: '1px solid #e2e8f0' }}>
+                              <TableCell sx={{ width: 110, borderRight: '1px solid #e2e8f0' }}>
                                 <TableSortLabel active={sortField === 'Clientele'} direction={sortField === 'Clientele' ? sortOrder : 'asc'} onClick={() => handleRequestSort('Clientele')}
-                                  sx={{ color: '#475569 !important', fontWeight: 800, '& .MuiTableSortLabel-icon': { color: '#94a3b8 !important' } }}>
+                                  sx={{ color: '#475569 !important', fontWeight: 800, '& .MuiTableSortLabel-icon': { color: '#64748b !important' } }}>
                                   Clientele
                                 </TableSortLabel>
                               </TableCell>
-                              <TableCell sx={{ width: 145, borderRight: '2px solid #cbdbe9 !important' }}>
+                              <TableCell sx={{ width: 135, borderRight: '2px solid #cbdbe9 !important' }}>
                                 <TableSortLabel active={sortField === 'College'} direction={sortField === 'College' ? sortOrder : 'asc'} onClick={() => handleRequestSort('College')}
-                                  sx={{ color: '#475569 !important', fontWeight: 800, '& .MuiTableSortLabel-icon': { color: '#94a3b8 !important' } }}>
+                                  sx={{ color: '#475569 !important', fontWeight: 800, '& .MuiTableSortLabel-icon': { color: '#64748b !important' } }}>
                                   College
                                 </TableSortLabel>
                               </TableCell>
-                              <TableCell sx={{ minWidth: 320, borderRight: '2px solid #cbdbe9 !important' }}>
+                              <TableCell sx={{ minWidth: 300, borderRight: '1px solid #e2e8f0' }}>
                                 <TableSortLabel active={sortField === 'Message'} direction={sortField === 'Message' ? sortOrder : 'asc'} onClick={() => handleRequestSort('Message')}
-                                  sx={{ color: '#475569 !important', fontWeight: 800, '& .MuiTableSortLabel-icon': { color: '#94a3b8 !important' } }}>
+                                  sx={{ color: '#475569 !important', fontWeight: 800, '& .MuiTableSortLabel-icon': { color: '#64748b !important' } }}>
                                   Feedback Response
                                 </TableSortLabel>
                               </TableCell>
-                              <TableCell sx={{ width: 125, borderRight: '1px solid #e2e8f0' }}>
+                              <TableCell align="center" sx={{ width: 95, borderRight: '2px solid #cbdbe9 !important' }}>
+                                <TableSortLabel active={sortField === 'AvgRating'} direction={sortField === 'AvgRating' ? sortOrder : 'asc'} onClick={() => handleRequestSort('AvgRating')}
+                                  sx={{ color: '#475569 !important', fontWeight: 800, '& .MuiTableSortLabel-icon': { color: '#64748b !important' } }}>
+                                  CSAT
+                                </TableSortLabel>
+                              </TableCell>
+                              <TableCell sx={{ width: 120, borderRight: '1px solid #e2e8f0' }}>
                                 <TableSortLabel active={sortField === 'SentimentResult'} direction={sortField === 'SentimentResult' ? sortOrder : 'asc'} onClick={() => handleRequestSort('SentimentResult')}
-                                  sx={{ color: '#475569 !important', fontWeight: 800, '& .MuiTableSortLabel-icon': { color: '#94a3b8 !important' } }}>
+                                  sx={{ color: '#475569 !important', fontWeight: 800, '& .MuiTableSortLabel-icon': { color: '#64748b !important' } }}>
                                   Sentiment
                                 </TableSortLabel>
                               </TableCell>
-                              <TableCell sx={{ width: 135, borderRight: '2px solid #cbdbe9 !important' }}>
+                              <TableCell sx={{ width: 130, borderRight: '2px solid #cbdbe9 !important' }}>
                                 <TableSortLabel active={sortField === 'Category'} direction={sortField === 'Category' ? sortOrder : 'asc'} onClick={() => handleRequestSort('Category')}
-                                  sx={{ color: '#475569 !important', fontWeight: 800, '& .MuiTableSortLabel-icon': { color: '#94a3b8 !important' } }}>
+                                  sx={{ color: '#475569 !important', fontWeight: 800, '& .MuiTableSortLabel-icon': { color: '#64748b !important' } }}>
                                   Category
                                 </TableSortLabel>
                               </TableCell>
-                              <TableCell sx={{ width: 115, borderRight: '1px solid #e2e8f0' }}>
+                              <TableCell sx={{ width: 110, borderRight: '1px solid #e2e8f0' }}>
                                 <TableSortLabel active={sortField === 'DateSubmitted'} direction={sortField === 'DateSubmitted' ? sortOrder : 'asc'} onClick={() => handleRequestSort('DateSubmitted')}
-                                  sx={{ color: '#475569 !important', fontWeight: 800, '& .MuiTableSortLabel-icon': { color: '#94a3b8 !important' } }}>
+                                  sx={{ color: '#475569 !important', fontWeight: 800, '& .MuiTableSortLabel-icon': { color: '#64748b !important' } }}>
                                   Date
                                 </TableSortLabel>
                               </TableCell>
-                              <TableCell align="center" sx={{ width: 75, borderRight: 'none !important', color: '#475569', fontWeight: 800 }}>
+                              <TableCell align="center" sx={{ width: 96, borderRight: 'none !important', color: '#475569', fontWeight: 800 }}>
                                 Actions
                               </TableCell>
                             </TableRow>
@@ -2629,26 +3095,28 @@ function SentimentDashboard() {
                           <TableBody>
                             {pageRows.length === 0 ? (
                               <TableRow>
-                                <TableCell colSpan={8} align="center" sx={{ py: 6, borderBottom: 'none' }}>
+                                <TableCell colSpan={9} align="center" sx={{ py: 6, borderBottom: 'none' }}>
                                   <Box sx={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 1 }}>
-                                    <Avatar sx={{ bgcolor: '#f8fafc', color: '#94a3b8', width: 48, height: 48, border: '1px solid #e2e8f0' }}>
+                                    <Avatar sx={{ bgcolor: '#f8fafc', color: '#64748b', width: 48, height: 48, border: '1px solid #e2e8f0' }}>
                                       <InboxIcon sx={{ fontSize: 26 }} />
                                     </Avatar>
                                     <Typography sx={{ fontFamily: T.font.family, fontWeight: 700, fontSize: 14, color: '#334155', mt: 0.5 }}>
                                       No survey responses found
                                     </Typography>
-                                    <Typography sx={{ fontFamily: T.font.family, fontSize: 12, color: '#94a3b8', maxWidth: 360 }}>
-                                      Try adjusting your date range or filter selections to view sentiment feedback.
+                                    <Typography sx={{ fontFamily: T.font.family, fontSize: 12.5, color: '#64748b', maxWidth: 360 }}>
+                                      Try adjusting your date range, search query, or filter selections to view sentiment feedback.
                                     </Typography>
-                                    <Button
-                                      size="small"
-                                      variant="outlined"
-                                      onClick={handleClear}
-                                      startIcon={<RestartAltIcon sx={{ fontSize: 14 }} />}
-                                      sx={{ mt: 1, borderRadius: '9999px', textTransform: 'none', fontFamily: T.font.family, fontWeight: 700, fontSize: 11.5, borderColor: '#cbd5e1', color: '#475569', px: 2, py: 0.3 }}
-                                    >
-                                      Clear All Filters
-                                    </Button>
+                                    {hasActiveFilter && (
+                                      <Button
+                                        size="small"
+                                        variant="outlined"
+                                        onClick={handleClear}
+                                        startIcon={<RestartAltIcon sx={{ fontSize: 14 }} />}
+                                        sx={{ mt: 1, borderRadius: '9999px', textTransform: 'none', fontFamily: T.font.family, fontWeight: 700, fontSize: 12, borderColor: '#cbd5e1', color: '#16324f', px: 2, py: 0.35 }}
+                                      >
+                                        Clear All Filters
+                                      </Button>
+                                    )}
                                   </Box>
                                 </TableCell>
                               </TableRow>
@@ -2665,24 +3133,40 @@ function SentimentDashboard() {
                                   ? row.Clientele.charAt(0).toUpperCase() + row.Clientele.slice(1).toLowerCase()
                                   : 'Student';
 
+                                const rowAvgRating = getSatisfactionAverage(row);
+                                const ratingColors = rowAvgRating >= 4
+                                  ? { bg: '#eafaf1', color: '#107c41', border: '#b7ebc9' }
+                                  : rowAvgRating >= 3
+                                    ? { bg: '#fff8eb', color: '#b45309', border: '#fed7aa' }
+                                    : rowAvgRating > 0
+                                      ? { bg: '#fff1f2', color: '#be123c', border: '#fecdd3' }
+                                      : { bg: '#f1f5f9', color: '#64748b', border: '#e2e8f0' };
+
                                 return (
                                   <TableRow
                                     key={row.Id || i}
                                     hover
                                     selected={isSelected}
+                                    onClick={() => setInspectedReview(row)}
                                     sx={{
                                       bgcolor: '#ffffff',
+                                      cursor: 'pointer',
                                       transition: 'background-color 0.15s ease',
-                                      '&:hover': { bgcolor: '#f1f5f9 !important' },
+                                      '&:hover': { bgcolor: '#f8fafc !important' },
                                       '&.Mui-selected': { bgcolor: '#edf4fa !important' },
                                     }}
                                   >
-                                    <TableCell padding="checkbox" sx={{ py: 1.1, px: 1, borderBottom: '1px solid #edf2f7', borderRight: '1px solid #edf2f7' }}>
+                                    <TableCell
+                                      padding="checkbox"
+                                      onClick={(e) => e.stopPropagation()}
+                                      sx={{ py: 1.1, px: 1, borderBottom: '1px solid #edf2f7', borderRight: '1px solid #edf2f7' }}
+                                    >
                                       <Checkbox
                                         size="small"
+                                        inputProps={{ 'aria-label': `Select review from ${clientDisplay}` }}
                                         checked={isSelected}
                                         onChange={() => handleToggleSelectRow(row.Id)}
-                                        sx={{ color: '#cbd5e1', '&.Mui-checked': { color: '#16324f' }, p: 0.3 }}
+                                        sx={{ color: '#94a3b8', '&.Mui-checked': { color: '#16324f' }, p: 0.3 }}
                                       />
                                     </TableCell>
                                     <TableCell sx={{ py: 1.1, px: 1.4, borderBottom: '1px solid #edf2f7', borderRight: '1px solid #edf2f7', fontFamily: T.font.family, fontSize: 13, color: '#16324f', fontWeight: 700 }}>
@@ -2697,7 +3181,6 @@ function SentimentDashboard() {
                                             fontWeight: 700,
                                             color: '#16324f',
                                             lineHeight: 1.35,
-                                            cursor: 'default',
                                             display: 'inline-block',
                                           }}>
                                             {cleanCollegeName(row.College)}
@@ -2717,29 +3200,65 @@ function SentimentDashboard() {
                                     </TableCell>
                                     <TableCell sx={{
                                       fontFamily: T.font.family,
-                                      fontSize: 13.5,
+                                      fontSize: 13,
                                       fontWeight: 500,
                                       color: '#1e293b',
                                       py: 1.1,
                                       px: 1.6,
                                       lineHeight: 1.45,
                                       borderBottom: '1px solid #edf2f7',
-                                      borderRight: '2px solid #cbdbe9',
+                                      borderRight: '1px solid #edf2f7',
+                                      maxWidth: 380,
                                     }}>
                                       {row.Message && row.Message.trim().length > 0 ? (
-                                        row.Message
+                                        <Typography sx={{
+                                          fontFamily: T.font.family,
+                                          fontSize: 13,
+                                          fontWeight: 500,
+                                          color: '#1e293b',
+                                          lineHeight: 1.45,
+                                          display: '-webkit-box',
+                                          WebkitLineClamp: 3,
+                                          WebkitBoxOrient: 'vertical',
+                                          overflow: 'hidden',
+                                        }}>
+                                          {row.Message}
+                                        </Typography>
                                       ) : (
                                         <Box sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.8 }}>
-                                          <Typography component="span" sx={{ fontFamily: T.font.family, fontSize: 12.5, color: '#94a3b8', fontStyle: 'italic' }}>
+                                          <Typography component="span" sx={{ fontFamily: T.font.family, fontSize: 12.5, color: '#64748b', fontStyle: 'italic' }}>
                                             (No written comment)
                                           </Typography>
                                           <Box sx={{ px: 1, py: 0.2, borderRadius: '9999px', backgroundColor: '#f1f5f9', display: 'inline-block' }}>
-                                            <Typography component="span" sx={{ fontSize: 11, fontWeight: 700, color: '#64748b', fontFamily: T.font.family }}>
+                                            <Typography component="span" sx={{ fontSize: 11, fontWeight: 700, color: '#475569', fontFamily: T.font.family }}>
                                               Rating Only
                                             </Typography>
                                           </Box>
                                         </Box>
                                       )}
+                                    </TableCell>
+                                    <TableCell align="center" sx={{ py: 1.1, px: 1, borderBottom: '1px solid #edf2f7', borderRight: '2px solid #cbdbe9' }}>
+                                      <Box sx={{
+                                        display: 'inline-flex',
+                                        alignItems: 'center',
+                                        gap: 0.35,
+                                        px: 1,
+                                        py: 0.25,
+                                        borderRadius: '9999px',
+                                        bgcolor: ratingColors.bg,
+                                        color: ratingColors.color,
+                                        border: `1px solid ${ratingColors.border}`,
+                                        fontFamily: T.font.family,
+                                        fontSize: 12,
+                                        fontWeight: 800,
+                                      }}>
+                                        {rowAvgRating > 0 ? (
+                                          <>
+                                            <StarIcon sx={{ fontSize: 13, color: '#f59e0b' }} aria-hidden="true" />
+                                            {rowAvgRating.toFixed(1)}
+                                          </>
+                                        ) : 'N/A'}
+                                      </Box>
                                     </TableCell>
                                     <TableCell sx={{ py: 1.1, px: 1.4, borderBottom: '1px solid #edf2f7', borderRight: '1px solid #edf2f7' }}>
                                       <SentimentChip label={row.SentimentResult} />
@@ -2747,19 +3266,40 @@ function SentimentDashboard() {
                                     <TableCell sx={{ py: 1.1, px: 1.4, borderBottom: '1px solid #edf2f7', borderRight: '2px solid #cbdbe9' }}>
                                       <CategoryChip label={row.Category} />
                                     </TableCell>
-                                    <TableCell sx={{ fontFamily: T.font.family, fontSize: 12.5, color: '#64748b', fontWeight: 600, py: 1.1, px: 1.4, borderBottom: '1px solid #edf2f7', borderRight: '1px solid #edf2f7' }}>
+                                    <TableCell sx={{ fontFamily: T.font.family, fontSize: 12.5, color: '#475569', fontWeight: 600, py: 1.1, px: 1.4, borderBottom: '1px solid #edf2f7', borderRight: '1px solid #edf2f7', whiteSpace: 'nowrap' }}>
                                       {submittedDateStr}
                                     </TableCell>
-                                    <TableCell align="center" sx={{ py: 0.8, px: 1, borderBottom: '1px solid #edf2f7' }}>
+                                    <TableCell
+                                      align="center"
+                                      onClick={(e) => e.stopPropagation()}
+                                      sx={{ py: 0.8, px: 1, borderBottom: '1px solid #edf2f7', whiteSpace: 'nowrap' }}
+                                    >
+                                      <Tooltip title="Inspect full response & Q1–Q10 ratings" arrow placement="top">
+                                        <IconButton
+                                          size="small"
+                                          aria-label="Inspect review details"
+                                          onClick={() => setInspectedReview(row)}
+                                          sx={{
+                                            color: '#475569',
+                                            p: 0.65,
+                                            borderRadius: '8px',
+                                            mr: 0.3,
+                                            '&:hover': { color: '#16324f', bgcolor: '#edf4fa' }
+                                          }}
+                                        >
+                                          <VisibilityIcon sx={{ fontSize: 18 }} />
+                                        </IconButton>
+                                      </Tooltip>
                                       <Tooltip title="Delete survey record" arrow placement="top">
                                         <IconButton
                                           size="small"
+                                          aria-label="Delete survey record"
                                           onClick={() => openDeleteModal(row)}
                                           sx={{
-                                            color: '#f87171',
-                                            p: 0.75,
+                                            color: '#e11d48',
+                                            p: 0.65,
                                             borderRadius: '8px',
-                                            '&:hover': { color: '#ef4444', bgcolor: '#fee2e2' }
+                                            '&:hover': { color: '#be123c', bgcolor: '#fee2e2' }
                                           }}
                                         >
                                           <DeleteOutlineIcon sx={{ fontSize: 18 }} />
@@ -2774,7 +3314,7 @@ function SentimentDashboard() {
                         </Table>
                       </TableContainer>
 
-                      {/* pagination */}
+                      {/* enhanced pagination with rows-per-page selector and numbered pages */}
                       <Box sx={{
                         display: 'flex',
                         justifyContent: 'space-between',
@@ -2785,59 +3325,66 @@ function SentimentDashboard() {
                         flexWrap: 'wrap',
                         gap: 1.5,
                       }}>
-                        <Typography sx={{ fontFamily: T.font.family, fontSize: 12.5, color: '#94a3b8', fontWeight: 500 }}>
-                          Showing {reviewRows.length === 0 ? 0 : page * ROWS_PER_PAGE + 1}–{Math.min((page + 1) * ROWS_PER_PAGE, reviewRows.length)} of {reviewRows.length} comments
-                        </Typography>
-
-                        <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-                          <Button
-                            size="small"
-                            disabled={page === 0}
-                            onClick={() => setPage(p => p - 1)}
-                            sx={{
-                              textTransform: 'none',
-                              fontFamily: T.font.family,
-                              fontSize: 12,
-                              fontWeight: 600,
-                              color: '#64748b',
-                              px: 1.5,
-                              py: 0.35,
-                              borderRadius: '8px',
-                              border: '1px solid #e2e8f0',
-                              bgcolor: 'transparent',
-                              minWidth: 'auto',
-                              '&:hover': { bgcolor: '#f8fafc' },
-                              '&.Mui-disabled': { color: '#cbd5e1', borderColor: '#f1f5f9' }
-                            }}
-                          >
-                            &larr; Prev
-                          </Button>
-                          <Typography sx={{ fontFamily: T.font.family, fontSize: 12, fontWeight: 700, color: '#334155', px: 0.5 }}>
-                            Page {page + 1} of {totalPages}
+                        <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5, flexWrap: 'wrap' }}>
+                          <Typography sx={{ fontFamily: T.font.family, fontSize: 12.5, color: '#475569', fontWeight: 600 }}>
+                            Showing {reviewRows.length === 0 ? 0 : safePage * rowsPerPage + 1}–{Math.min((safePage + 1) * rowsPerPage, reviewRows.length)} of {reviewRows.length.toLocaleString()} reviews
                           </Typography>
-                          <Button
-                            size="small"
-                            disabled={page >= totalPages - 1}
-                            onClick={() => setPage(p => p + 1)}
-                            sx={{
-                              textTransform: 'none',
-                              fontFamily: T.font.family,
-                              fontSize: 12,
-                              fontWeight: 600,
-                              color: '#64748b',
-                              px: 1.5,
-                              py: 0.35,
-                              borderRadius: '8px',
-                              border: '1px solid #e2e8f0',
-                              bgcolor: 'transparent',
-                              minWidth: 'auto',
-                              '&:hover': { bgcolor: '#f8fafc' },
-                              '&.Mui-disabled': { color: '#cbd5e1', borderColor: '#f1f5f9' }
-                            }}
-                          >
-                            Next &rarr;
-                          </Button>
+                          <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.8 }}>
+                            <Typography sx={{ fontFamily: T.font.family, fontSize: 12, color: '#64748b', fontWeight: 600 }}>
+                              Rows:
+                            </Typography>
+                            <FormControl size="small">
+                              <Select
+                                aria-label="Rows per page"
+                                value={rowsPerPage}
+                                onChange={(e) => {
+                                  setRowsPerPage(Number(e.target.value));
+                                  setPage(0);
+                                }}
+                                sx={{
+                                  height: 30,
+                                  fontFamily: T.font.family,
+                                  fontSize: 12,
+                                  fontWeight: 700,
+                                  color: '#16324f',
+                                  borderRadius: '8px',
+                                  bgcolor: '#f8fafc',
+                                  '& fieldset': { borderColor: '#cbdbe9' },
+                                }}
+                              >
+                                {[10, 25, 50].map((size) => (
+                                  <MenuItem key={size} value={size} sx={{ fontFamily: T.font.family, fontSize: 12, fontWeight: 600 }}>
+                                    {size}
+                                  </MenuItem>
+                                ))}
+                              </Select>
+                            </FormControl>
+                          </Box>
                         </Box>
+
+                        <Pagination
+                          count={totalPages}
+                          page={safePage + 1}
+                          onChange={(e, val) => setPage(val - 1)}
+                          color="primary"
+                          shape="rounded"
+                          size="small"
+                          siblingCount={1}
+                          boundaryCount={1}
+                          sx={{
+                            '& .MuiPaginationItem-root': {
+                              fontFamily: T.font.family,
+                              fontWeight: 700,
+                              fontSize: 12,
+                              color: '#475569',
+                              '&.Mui-selected': {
+                                bgcolor: '#16324f',
+                                color: '#ffffff',
+                                '&:hover': { bgcolor: '#0f243a' },
+                              },
+                            },
+                          }}
+                        />
                       </Box>
                     </Paper>
                   </>
@@ -2877,10 +3424,268 @@ function SentimentDashboard() {
               </DialogActions>
             </Dialog>
 
+            {/* slide-over review detail drawer */}
+            <Drawer
+              anchor="right"
+              open={Boolean(inspectedReview)}
+              onClose={() => setInspectedReview(null)}
+              PaperProps={{
+                sx: {
+                  width: { xs: '100%', sm: 460 },
+                  bgcolor: '#ffffff',
+                  p: 0,
+                  display: 'flex',
+                  flexDirection: 'column',
+                },
+              }}
+            >
+              {inspectedReview && (() => {
+                const detailAvg = getSatisfactionAverage(inspectedReview);
+                const rawConf = typeof inspectedReview.SentimentScore === 'number' && !isNaN(inspectedReview.SentimentScore)
+                  ? Math.min(Math.max(Math.abs(inspectedReview.SentimentScore), 0), 1)
+                  : null;
+                const detailDate = inspectedReview.DateSubmitted
+                  ? (typeof inspectedReview.DateSubmitted === 'string' && inspectedReview.DateSubmitted.length >= 10
+                    ? inspectedReview.DateSubmitted.slice(0, 10)
+                    : getPSTDateString(new Date(inspectedReview.DateSubmitted)))
+                  : 'N/A';
+                const detailClient = inspectedReview.Clientele
+                  ? inspectedReview.Clientele.charAt(0).toUpperCase() + inspectedReview.Clientele.slice(1).toLowerCase()
+                  : 'Student';
+
+                return (
+                  <>
+                    {/* drawer header */}
+                    <Box sx={{
+                      px: 2.5,
+                      py: 2,
+                      bgcolor: '#16324f',
+                      color: '#ffffff',
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      gap: 1.5,
+                    }}>
+                      <Box>
+                        <Typography sx={{ fontFamily: T.font.family, fontWeight: 800, fontSize: 16.5, color: '#ffffff' }}>
+                          Review Response Details
+                        </Typography>
+                        <Typography sx={{ fontFamily: T.font.family, fontSize: 12, color: '#cbdbe9', mt: 0.2 }}>
+                          Submitted on {detailDate}
+                        </Typography>
+                      </Box>
+                      <IconButton
+                        aria-label="Close review details"
+                        onClick={() => setInspectedReview(null)}
+                        sx={{ color: '#ffffff', bgcolor: 'rgba(255,255,255,0.1)', '&:hover': { bgcolor: 'rgba(255,255,255,0.2)' } }}
+                      >
+                        <CloseIcon fontSize="small" />
+                      </IconButton>
+                    </Box>
+
+                    {/* drawer content */}
+                    <Box sx={{ p: 2.5, overflowY: 'auto', flex: 1, display: 'flex', flexDirection: 'column', gap: 2.2 }}>
+                      {/* classification chips */}
+                      <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap' }}>
+                        <SentimentChip label={inspectedReview.SentimentResult} />
+                        <CategoryChip label={inspectedReview.Category} />
+                        {detailAvg > 0 && (
+                          <Chip
+                            size="small"
+                            icon={<StarIcon sx={{ fontSize: 14, color: '#f59e0b !important' }} />}
+                            label={`${detailAvg.toFixed(2)} / 5.0 CSAT`}
+                            sx={{
+                              fontFamily: T.font.family,
+                              fontWeight: 800,
+                              fontSize: 12,
+                              bgcolor: '#fff8eb',
+                              color: '#b45309',
+                              border: '1px solid #fed7aa',
+                            }}
+                          />
+                        )}
+                      </Box>
+
+                      {/* patron info */}
+                      <Box sx={{ p: 1.8, borderRadius: 2.5, bgcolor: '#f8fafc', border: '1px solid #e2e8f0', display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 1.4 }}>
+                        <Box>
+                          <Typography sx={{ fontFamily: T.font.family, fontSize: 11, fontWeight: 700, color: '#64748b', textTransform: 'uppercase' }}>
+                            Clientele
+                          </Typography>
+                          <Typography sx={{ fontFamily: T.font.family, fontSize: 13.5, fontWeight: 700, color: '#16324f' }}>
+                            {detailClient}
+                          </Typography>
+                        </Box>
+                        <Box>
+                          <Typography sx={{ fontFamily: T.font.family, fontSize: 11, fontWeight: 700, color: '#64748b', textTransform: 'uppercase' }}>
+                            College / Unit
+                          </Typography>
+                          <Typography sx={{ fontFamily: T.font.family, fontSize: 13.5, fontWeight: 700, color: '#16324f' }}>
+                            {cleanCollegeName(inspectedReview.College)}
+                          </Typography>
+                        </Box>
+                        <Box sx={{ gridColumn: '1 / -1' }}>
+                          <Typography sx={{ fontFamily: T.font.family, fontSize: 11, fontWeight: 700, color: '#64748b', textTransform: 'uppercase' }}>
+                            Course / Program
+                          </Typography>
+                          <Typography sx={{ fontFamily: T.font.family, fontSize: 13, fontWeight: 600, color: '#334155' }}>
+                            {cleanCollegeName(inspectedReview.Course)}
+                          </Typography>
+                        </Box>
+                      </Box>
+
+                      {/* roberta confidence */}
+                      {rawConf !== null && (
+                        <Box sx={{ p: 1.6, borderRadius: 2.5, bgcolor: '#ffffff', border: '1px solid #e2e8f0' }}>
+                          <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 0.8 }}>
+                            <Typography sx={{ fontFamily: T.font.family, fontSize: 12, fontWeight: 700, color: '#475569' }}>
+                              RoBERTa Classification Confidence
+                            </Typography>
+                            <Typography sx={{ fontFamily: T.font.family, fontSize: 13, fontWeight: 800, color: '#16324f' }}>
+                              {(rawConf * 100).toFixed(1)}%
+                            </Typography>
+                          </Box>
+                          <LinearProgress
+                            variant="determinate"
+                            value={rawConf * 100}
+                            sx={{
+                              height: 7,
+                              borderRadius: '9999px',
+                              bgcolor: '#edf2f7',
+                              '& .MuiLinearProgress-bar': {
+                                borderRadius: '9999px',
+                                bgcolor: inspectedReview.SentimentResult === 'Positive'
+                                  ? '#10b981'
+                                  : inspectedReview.SentimentResult === 'Negative'
+                                    ? '#e11d48'
+                                    : '#64748b',
+                              },
+                            }}
+                          />
+                        </Box>
+                      )}
+
+                      {/* full verbatim comment */}
+                      <Box>
+                        <Typography sx={{ fontFamily: T.font.family, fontSize: 11.5, fontWeight: 800, color: '#475569', textTransform: 'uppercase', letterSpacing: '0.4px', mb: 0.8 }}>
+                          Verbatim Patron Comment
+                        </Typography>
+                        <Box sx={{ p: 1.8, borderRadius: 2.5, bgcolor: '#fbfcfe', border: '1px solid #cbdbe9', borderLeft: '4px solid #16324f' }}>
+                          {inspectedReview.Message && inspectedReview.Message.trim() ? (
+                            <Typography sx={{ fontFamily: T.font.family, fontSize: 13.5, color: '#1e293b', lineHeight: 1.6, wordBreak: 'break-word' }}>
+                              "{inspectedReview.Message.trim()}"
+                            </Typography>
+                          ) : (
+                            <Typography sx={{ fontFamily: T.font.family, fontSize: 13, color: '#64748b', fontStyle: 'italic' }}>
+                              No written comment submitted (rating-only entry).
+                            </Typography>
+                          )}
+                        </Box>
+                      </Box>
+
+                      {/* q1-q10 csat ratings breakdown */}
+                      <Box>
+                        <Typography sx={{ fontFamily: T.font.family, fontSize: 11.5, fontWeight: 800, color: '#475569', textTransform: 'uppercase', letterSpacing: '0.4px', mb: 1 }}>
+                          Q1–Q10 Satisfaction Ratings
+                        </Typography>
+                        <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1 }}>
+                          {SURVEY_QUESTION_LABELS.map((qLabel, qIdx) => {
+                            const rawKey = inspectedReview[`Question${qIdx + 1}`];
+                            const meta = RATING_TEXT_MAP[rawKey] || { score: null, label: formatRatingShort(rawKey), color: '#64748b', bg: '#f8fafc', border: '#e2e8f0' };
+                            return (
+                              <Box
+                                key={qIdx}
+                                sx={{
+                                  p: 1.2,
+                                  borderRadius: 2,
+                                  bgcolor: '#ffffff',
+                                  border: '1px solid #e2e8f0',
+                                  display: 'flex',
+                                  flexDirection: 'column',
+                                  gap: 0.6,
+                                }}
+                              >
+                                <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 1 }}>
+                                  <Typography sx={{ fontFamily: T.font.family, fontSize: 12, fontWeight: 600, color: '#334155', lineHeight: 1.35 }}>
+                                    <strong>Q{qIdx + 1}.</strong> {qLabel}
+                                  </Typography>
+                                  <Box sx={{
+                                    px: 0.9,
+                                    py: 0.15,
+                                    borderRadius: '9999px',
+                                    bgcolor: meta.bg,
+                                    color: meta.color,
+                                    border: `1px solid ${meta.border}`,
+                                    fontFamily: T.font.family,
+                                    fontSize: 11,
+                                    fontWeight: 700,
+                                    whiteSpace: 'nowrap',
+                                    flexShrink: 0,
+                                  }}>
+                                    {meta.score ? `${meta.score}/5 · ${meta.label}` : meta.label}
+                                  </Box>
+                                </Box>
+                                {meta.score !== null && (
+                                  <LinearProgress
+                                    variant="determinate"
+                                    value={(meta.score / 5) * 100}
+                                    sx={{
+                                      height: 4.5,
+                                      borderRadius: '9999px',
+                                      bgcolor: '#f1f5f9',
+                                      '& .MuiLinearProgress-bar': {
+                                        borderRadius: '9999px',
+                                        bgcolor: meta.color,
+                                      },
+                                    }}
+                                  />
+                                )}
+                              </Box>
+                            );
+                          })}
+                        </Box>
+                      </Box>
+                    </Box>
+
+                    {/* drawer footer */}
+                    <Box sx={{ px: 2.5, py: 1.8, borderTop: '1px solid #e2e8f0', bgcolor: '#f8fafc', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 1 }}>
+                      <Button
+                        size="small"
+                        color="error"
+                        variant="outlined"
+                        startIcon={<DeleteOutlineIcon sx={{ fontSize: 16 }} />}
+                        onClick={() => openDeleteModal(inspectedReview)}
+                        sx={{ fontFamily: T.font.family, textTransform: 'none', fontWeight: 700, borderRadius: '8px' }}
+                      >
+                        Delete Review
+                      </Button>
+                      <Button
+                        size="small"
+                        variant="contained"
+                        onClick={() => setInspectedReview(null)}
+                        sx={{ fontFamily: T.font.family, textTransform: 'none', fontWeight: 700, borderRadius: '8px', bgcolor: '#16324f', '&:hover': { bgcolor: '#0f243a' } }}
+                      >
+                        Close
+                      </Button>
+                    </Box>
+                  </>
+                );
+              })()}
+            </Drawer>
+
             {/* feedback toasts */}
-            <Snackbar open={Boolean(snackbarMsg)} autoHideDuration={4000} onClose={() => setSnackbarMsg('')} anchorOrigin={{ vertical: 'bottom', horizontal: 'right' }}>
-              <Alert onClose={() => setSnackbarMsg('')} severity="info" sx={{ width: '100%', fontFamily: T.font.family, fontWeight: 600, borderRadius: 3 }}>
-                {snackbarMsg}
+            <Snackbar
+              open={snackbar.open}
+              autoHideDuration={4000}
+              onClose={() => setSnackbar(prev => ({ ...prev, open: false }))}
+              anchorOrigin={{ vertical: 'bottom', horizontal: 'right' }}
+            >
+              <Alert
+                onClose={() => setSnackbar(prev => ({ ...prev, open: false }))}
+                severity={snackbar.severity}
+                sx={{ width: '100%', fontFamily: T.font.family, fontWeight: 600, borderRadius: 3 }}
+              >
+                {snackbar.message}
               </Alert>
             </Snackbar>
 
@@ -2951,7 +3756,7 @@ function SentimentDashboard() {
               </table>
 
               <div className="footer">
-                Generated via Naïve Bayes Classification System on {new Date().toLocaleDateString('en-PH', { timeZone: 'Asia/Manila' })} — Central Philippine University
+                Generated via RoBERTa Sentiment Classification System on {new Date().toLocaleDateString('en-PH', { timeZone: 'Asia/Manila' })} — Central Philippine University
               </div>
             </div>
           </>
@@ -2967,18 +3772,46 @@ function SentimentDashboard() {
             <Typography sx={{ fontFamily: T.font.family, fontWeight: 800, fontSize: 20, color: T.text.primary }}>
               Admin Access Required
             </Typography>
-            <Typography sx={{ fontFamily: T.font.family, fontSize: 13, color: T.text.muted, mt: 0.5 }}>
+            <Typography sx={{ fontFamily: T.font.family, fontSize: 13, color: '#64748b', mt: 0.5 }}>
               Please login with administrative credentials to access Sentiment Dashboard
             </Typography>
           </DialogTitle>
           <DialogContent sx={{ px: 3, pb: 3 }}>
             <Box component="form" onSubmit={handleLogin} sx={{ display: 'flex', flexDirection: 'column', gap: 2, mt: 1 }}>
-              <TextField fullWidth label="Username" value={username} onChange={(e) => setUsername(e.target.value)}
-                sx={{ '& .MuiInputBase-root': { height: 48, borderRadius: T.radius.input, fontFamily: T.font.family, fontWeight: 600 } }} />
-              <TextField fullWidth label="Password" type="password" value={password} onChange={(e) => setPassword(e.target.value)}
-                sx={{ '& .MuiInputBase-root': { height: 48, borderRadius: T.radius.input, fontFamily: T.font.family, fontWeight: 600 } }} />
+              <TextField
+                fullWidth
+                autoFocus
+                autoComplete="username"
+                label="Username"
+                value={username}
+                onChange={(e) => setUsername(e.target.value)}
+                sx={{ '& .MuiInputBase-root': { height: 48, borderRadius: T.radius.input, fontFamily: T.font.family, fontWeight: 600 } }}
+              />
+              <TextField
+                fullWidth
+                autoComplete="current-password"
+                label="Password"
+                type={showPassword ? 'text' : 'password'}
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                InputProps={{
+                  endAdornment: (
+                    <InputAdornment position="end">
+                      <IconButton
+                        aria-label={showPassword ? 'Hide password' : 'Show password'}
+                        onClick={() => setShowPassword(prev => !prev)}
+                        edge="end"
+                        size="small"
+                      >
+                        {showPassword ? <VisibilityOffIcon fontSize="small" /> : <VisibilityIcon fontSize="small" />}
+                      </IconButton>
+                    </InputAdornment>
+                  ),
+                }}
+                sx={{ '& .MuiInputBase-root': { height: 48, borderRadius: T.radius.input, fontFamily: T.font.family, fontWeight: 600 } }}
+              />
               {loginError && (
-                <Typography color="error" fontSize={13} sx={{ fontFamily: T.font.family, fontWeight: 600, textAlign: 'center' }}>
+                <Typography role="alert" color="error" fontSize={13} sx={{ fontFamily: T.font.family, fontWeight: 600, textAlign: 'center' }}>
                   {loginError}
                 </Typography>
               )}
