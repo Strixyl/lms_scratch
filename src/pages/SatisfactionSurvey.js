@@ -1,4 +1,4 @@
-import React, { useState, useRef, useEffect } from 'react';
+import React, { useState, useRef, useEffect, useMemo, useCallback, memo } from 'react';
 import Header from '../Components/Header';
 import TopBar from '../Components/TopBar';
 import {
@@ -6,20 +6,21 @@ import {
   Typography,
   TextField,
   Button,
-  FormControl,
-  InputLabel,
-  Select,
-  MenuItem,
-  Snackbar,
   Alert,
   Paper,
   Chip,
   LinearProgress,
   Collapse,
-  Radio,
+  CircularProgress,
+  Autocomplete,
+  Dialog,
+  DialogContent,
+  DialogActions,
+  ToggleButton,
+  ToggleButtonGroup,
 } from '@mui/material';
 import {
-  Speed as SpeedIcon,
+  GridView as GridViewIcon,
   ViewCarousel as WizardIcon,
   NavigateNext as NextIcon,
   NavigateBefore as BackIcon,
@@ -34,20 +35,96 @@ import {
   AccessTime as ClockIcon,
   Check as CheckMarkIcon,
   RadioButtonUnchecked as UncheckedIcon,
+  RestartAlt as ResetIcon,
 } from '@mui/icons-material';
 import axios from 'axios';
+import { THEME } from '../constants/themeTokens';
+import { COLLEGE_COURSES as SHARED_COLLEGE_COURSES } from '../constants/sentimentConstants';
 
-// rating options (ordered 5 down to 1, followed by N/A so patrons see 5 first)
+// Exclude non-academic analytics group from survey college options
+const SURVEY_COLLEGE_COURSES = Object.fromEntries(
+  Object.entries(SHARED_COLLEGE_COURSES).filter(([key]) => key !== 'Faculty / Staff')
+);
+const SURVEY_COLLEGE_LIST = Object.keys(SURVEY_COLLEGE_COURSES);
+
+const MAX_FEEDBACK_LENGTH = 500;
+const KIOSK_RESET_SECONDS = 5;
+
+// Rating options ordered 5 down to 1, followed by N/A, with subtle semantic accents
 const RATING_OPTIONS = [
-  { id: 'very_satisfied', label: 'Very Satisfied', ciscoLabel: '5' },
-  { id: 'satisfied', label: 'Satisfied', ciscoLabel: '4' },
-  { id: 'neutral', label: 'Neutral', ciscoLabel: '3' },
-  { id: 'dissatisfied', label: 'Dissatisfied', ciscoLabel: '2' },
-  { id: 'very_dissatisfied', label: 'Very Dissatisfied', ciscoLabel: '1' },
-  { id: 'na', label: 'N/A', ciscoLabel: 'N/A' },
+  {
+    id: 'very_satisfied',
+    label: 'Very Satisfied',
+    shortCode: '5',
+    keyHint: '5',
+    accent: '#107c41',
+    bgLight: '#eafaf1',
+    bgHover: '#dcfce7',
+    textSelected: '#0b5a2f',
+  },
+  {
+    id: 'satisfied',
+    label: 'Satisfied',
+    shortCode: '4',
+    keyHint: '4',
+    accent: '#0d9488',
+    bgLight: '#f0fdfa',
+    bgHover: '#ccfbf1',
+    textSelected: '#0f766e',
+  },
+  {
+    id: 'neutral',
+    label: 'Neutral',
+    shortCode: '3',
+    keyHint: '3',
+    accent: '#475569',
+    bgLight: '#f1f5f9',
+    bgHover: '#e2e8f0',
+    textSelected: '#1e293b',
+  },
+  {
+    id: 'dissatisfied',
+    label: 'Dissatisfied',
+    shortCode: '2',
+    keyHint: '2',
+    accent: '#d97706',
+    bgLight: '#fffbeb',
+    bgHover: '#fef3c7',
+    textSelected: '#b45309',
+  },
+  {
+    id: 'very_dissatisfied',
+    label: 'Very Dissatisfied',
+    shortCode: '1',
+    keyHint: '1',
+    accent: '#e11d48',
+    bgLight: '#fff1f2',
+    bgHover: '#ffe4e6',
+    textSelected: '#be123c',
+  },
+  {
+    id: 'na',
+    label: 'N/A',
+    shortCode: 'N/A',
+    keyHint: '0',
+    accent: '#64748b',
+    bgLight: '#f8fafc',
+    bgHover: '#f1f5f9',
+    textSelected: '#334155',
+  },
 ];
 
-// patron types with icons
+const KEY_TO_RATING_ID = {
+  5: 'very_satisfied',
+  4: 'satisfied',
+  3: 'neutral',
+  2: 'dissatisfied',
+  1: 'very_dissatisfied',
+  0: 'na',
+  n: 'na',
+  N: 'na',
+};
+
 const PATRON_TYPES = [
   { id: 'student', label: 'Student', icon: SchoolIcon, desc: 'College & Course required' },
   { id: 'faculty', label: 'Faculty', icon: FacultyIcon, desc: 'College required' },
@@ -57,371 +134,35 @@ const PATRON_TYPES = [
   { id: 'alumni', label: 'Alumnus/Alumni', icon: AlumniIcon, desc: 'CPU Graduate' },
 ];
 
-// college courses lookup
-const COLLEGE_COURSES = {
-  CARES: ['Agriculture', 'Agricultural and Biosystems Engineering', 'Environmental Management'],
-  CAS: ['English Language Studies', 'Biology with specialization in Medical Biology', 'Biology with specialization in Microbiology', 'Chemistry', 'Psychology', 'Social Work'],
-  CBA: ['Accountancy', 'Management Accounting', 'Business Administration major in Human Resource Management', 'Business Administration major in Financial Management', 'Business Administration major in Marketing Management', 'Entrepreneurship'],
-  CCS: ['Computer Science', 'Digital Media and Interactive Arts', 'Information Technology', 'Library and Information Science'],
-  COED: ['Early Childhood Education', 'Elementary Education', 'Physical Education', 'Secondary Education major in English', 'Secondary Education major in Filipino', 'Secondary Education major in Mathematics', 'Secondary Education major in Science', 'Secondary Education major in Special Needs Education'],
-  COE: ['Chemical Engineering', 'Civil Engineering', 'Electrical Engineering', 'Electronics Engineering', 'Mechanical Engineering', 'Packaging Engineering', 'Software Engineering', 'Diploma in Packaging Technology'],
-  CHM: ['Hospitality Management', 'Tourism Management'],
-  CMLS: ['Medical Laboratory Science'],
-  CON: ['Nursing'],
-  COP: ['Pharmacy'],
-  COL: ['Juris Doctor'],
-  COM: ['Respiratory Therapy', 'Doctor of Medicine'],
-  COT: ['Theology', 'Certificate in Christian Ministry', 'Diploma in Christian Ministry'],
-  SGS: ['Doctor of Education major in Curriculum and Instruction', 'Doctor of Education major in Educational Administration and Supervision', 'Doctor of Education major in Guidance and Counseling', 'Doctor of Management major in Business Management', 'Doctor of Management major in Public Management', 'Doctor of Management major in Development Management', 'Doctor of Management major in Tourism and Hospitality Management', 'Doctor of Ministry major in Pastoral Counseling & Pastoral Supervision', 'Doctor of Ministry major in Church Management and Practical Ministries', 'Master of Divinity', 'Master of Theology', 'Master of Ministry', 'Master of Arts in Pastoral Counseling', 'Master of Arts in Education major in Educational Administration and Supervision', 'Master of Arts in Education major in Guidance and Counseling', 'Master of Arts in Education major in Mathematics', 'Master of Arts in Education major in Filipino', 'Master of Arts in Education major in English Language and Literature', 'Master of Science in Agriculture', 'Master in Business Administration with Thesis', 'Master in Business Administration major in Tourism and Hospitality Management', 'Master of Arts in Nursing major in Nursing Service Administration', 'Master of Arts in Nursing major in Adult Health Nursing', 'Master of Arts in Nursing major in Women and Child Health Nursing', 'Master in Public Administration', 'Master of Science in Guidance and Counseling', 'Master of Science in Teaching Biology'],
-  SHS: ['ABM', 'HUMSS', 'STEM'],
-  JHS: ['Grade 7', 'Grade 8', 'Grade 9', 'Grade 10'],
-  ELEM: ['Grade 1', 'Grade 2', 'Grade 3', 'Grade 4', 'Grade 5', 'Grade 6'],
-  KINDER: ['Kinder', 'Pre Kinder', 'Junior Kinder'],
-};
-
-const surveyQuestions = [
-  "The efficiency of library service delivery meets your expectations.",
+const SURVEY_QUESTIONS = [
+  'The efficiency of library service delivery meets your expectations.',
   "The clarity and usefulness of the library's guidelines and manual for users.",
-  "The professionalism and helpfulness of librarians and library staff in assisting patrons.",
-  "The effectiveness of communication regarding library updates and changes.",
+  'The professionalism and helpfulness of librarians and library staff in assisting patrons.',
+  'The effectiveness of communication regarding library updates and changes.',
   "The comfort and accessibility of the library's physical environment.",
-  "The availability of resources and materials to support your academic needs.",
-  "The timeliness and reliability of services provided by the library.",
-  "The ease of navigating both physical and digital library resources.",
-  "The overall organization and management of library services.",
-  "Your general satisfaction with your experience at the library.",
+  'The availability of resources and materials to support your academic needs.',
+  'The timeliness and reliability of services provided by the library.',
+  'The ease of navigating both physical and digital library resources.',
+  'The overall organization and management of library services.',
+  'Your general satisfaction with your experience at the library.',
 ];
 
-// cisco csat style rating component
-const CiscoQuestionItem = ({ qIdx, question, selectedId, onSelect }) => {
-  const [hoveredId, setHoveredId] = useState(null);
-  const activeId = hoveredId || selectedId;
-  const activeOpt = RATING_OPTIONS.find((o) => o.id === activeId);
-
-  return (
-    <Paper
-      elevation={0}
-      sx={{
-        p: { xs: 1.8, sm: 2.2 },
-        borderRadius: '16px',
-        bgcolor: '#ffffff',
-        border: '1.5px solid #e2e8f0',
-        boxShadow: '0 2px 8px rgba(0,0,0,0.02)',
-        display: 'flex',
-        flexDirection: 'column',
-        justifyContent: 'space-between',
-        height: '185px',
-        minHeight: '185px',
-        maxHeight: '185px',
-        boxSizing: 'border-box',
-        overflow: 'hidden',
-      }}
-    >
-      {/* header box */}
-      <Box sx={{ height: '56px', minHeight: '56px', maxHeight: '56px', display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 1.5, overflow: 'hidden' }}>
-        <Typography
-          variant="subtitle1"
-          sx={{
-            fontFamily: 'Poppins, sans-serif',
-            fontWeight: 600,
-            color: '#0f172a',
-            fontSize: { xs: '13.5px', sm: '14.5px' },
-            lineHeight: 1.35,
-            flex: 1,
-            minWidth: 0,
-            display: '-webkit-box',
-            WebkitLineClamp: 2,
-            WebkitBoxOrient: 'vertical',
-            overflow: 'hidden',
-          }}
-        >
-          {qIdx + 1}. {question}
-        </Typography>
-
-        <Chip
-          label={activeOpt ? `${activeOpt.ciscoLabel} – ${activeOpt.label}` : 'Select rating'}
-          size="small"
-          sx={{
-            fontFamily: 'Poppins, sans-serif',
-            fontWeight: 600,
-            fontSize: '11px',
-            bgcolor: '#f1f5f9',
-            color: activeOpt ? '#0f172a' : '#64748b',
-            border: '1px solid #cbd5e1',
-            height: '24px',
-            px: 0.6,
-            flexShrink: 0,
-          }}
-        />
-      </Box>
-
-      {/* rating buttons row */}
-      <Box sx={{ display: 'flex', width: '100%', gap: 0.8, mt: 'auto', alignItems: 'stretch' }}>
-        {RATING_OPTIONS.map((opt) => {
-          const isSelected = selectedId === opt.id;
-
-          return (
-            <Box
-              key={opt.id}
-              onClick={() => onSelect(qIdx, opt.id)}
-              onMouseEnter={() => setHoveredId(opt.id)}
-              onMouseLeave={() => setHoveredId(null)}
-              sx={{
-                flex: '1 1 0',
-                width: 0,
-                height: '84px',
-                minHeight: '84px',
-                maxHeight: '84px',
-                display: 'flex',
-                flexDirection: 'column',
-                alignItems: 'center',
-                justifyContent: 'space-between',
-                cursor: 'pointer',
-                py: 0.8,
-                px: 0.2,
-                borderRadius: '10px',
-                bgcolor: isSelected ? '#f0f9ff' : '#ffffff',
-                border: '1.5px solid',
-                borderColor: isSelected ? '#00bceb' : '#e2e8f0',
-                boxSizing: 'border-box',
-                transition: 'background-color 0.15s ease, border-color 0.15s ease',
-                '&:hover': {
-                  bgcolor: isSelected ? '#e0f2fe' : '#f8fafc',
-                  borderColor: isSelected ? '#00bceb' : '#38bdf8',
-                },
-              }}
-            >
-              {/* text label box */}
-              <Box
-                sx={{
-                  height: '28px',
-                  minHeight: '28px',
-                  maxHeight: '28px',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  width: '100%',
-                }}
-              >
-                <Typography
-                  sx={{
-                    fontFamily: 'Poppins, sans-serif',
-                    fontSize: { xs: '9.5px', sm: '10.5px' },
-                    fontWeight: isSelected ? 700 : 500,
-                    color: isSelected ? '#0369a1' : '#475569',
-                    lineHeight: 1.15,
-                    textAlign: 'center',
-                    wordBreak: 'break-word',
-                  }}
-                >
-                  {opt.label}
-                </Typography>
-              </Box>
-
-              <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'center', my: 'auto' }}>
-                <Radio
-                  checked={isSelected}
-                  value={opt.id}
-                  name={`cisco-question-${qIdx}`}
-                  sx={{
-                    color: '#94a3b8',
-                    p: 0,
-                    '&.Mui-checked': { color: '#00bceb' },
-                    '& .MuiSvgIcon-root': { fontSize: 22 },
-                    pointerEvents: 'none',
-                  }}
-                />
-              </Box>
-
-              <Box sx={{ height: '18px', display: 'flex', alignItems: 'center', justifyContent: 'center', width: '100%' }}>
-                <Typography
-                  sx={{
-                    fontFamily: 'Poppins, sans-serif',
-                    fontSize: '13px',
-                    fontWeight: isSelected ? 700 : 600,
-                    color: isSelected ? '#0284c7' : '#334155',
-                    lineHeight: 1,
-                  }}
-                >
-                  {opt.ciscoLabel}
-                </Typography>
-              </Box>
-            </Box>
-          );
-        })}
-      </Box>
-    </Paper>
-  );
+// Visually hidden CSS utility (keeps native radio inputs accessible to keyboard & screen readers)
+const visuallyHiddenRadioSx = {
+  position: 'absolute',
+  clipPath: 'inset(50%)',
+  overflow: 'hidden',
+  width: '1px',
+  height: '1px',
+  margin: '-1px',
+  padding: 0,
+  border: 0,
+  whiteSpace: 'nowrap',
 };
 
-// single question wizard rating component
-const WizardQuestionItem = ({ qIdx, question, selectedId, onSelect, isAdvancing, justSelectedId }) => {
-  const [hoveredId, setHoveredId] = useState(null);
-  const activeId = hoveredId || selectedId;
-  const activeOpt = RATING_OPTIONS.find((o) => o.id === activeId);
-
-  return (
-    <Box
-      sx={{
-        width: '100%',
-        display: 'flex',
-        flexDirection: 'column',
-        justifyContent: 'space-between',
-        minHeight: { xs: '250px', sm: '235px' },
-        gap: 2.5,
-        py: 0.5,
-        boxSizing: 'border-box',
-      }}
-    >
-      {/* question header row */}
-      <Box
-        sx={{
-          display: 'flex',
-          flexDirection: { xs: 'column', sm: 'row' },
-          justifyContent: 'space-between',
-          alignItems: { xs: 'flex-start', sm: 'center' },
-          gap: 2,
-          minHeight: { xs: '84px', sm: '68px' },
-        }}
-      >
-        <Typography
-          variant="h6"
-          sx={{
-            fontFamily: 'Poppins, sans-serif',
-            fontWeight: 700,
-            color: '#0f172a',
-            fontSize: { xs: '17.5px', sm: '20.5px' },
-            lineHeight: 1.45,
-            flex: 1,
-          }}
-        >
-          {qIdx + 1}. {question}
-        </Typography>
-
-        <Chip
-          label={activeOpt ? `${activeOpt.ciscoLabel} – ${activeOpt.label}` : 'Select rating (5-1)'}
-          size="medium"
-          sx={{
-            fontFamily: 'Poppins, sans-serif',
-            fontWeight: 700,
-            fontSize: '13px',
-            bgcolor: activeOpt ? 'rgba(0, 188, 235, 0.12)' : '#f1f5f9',
-            color: activeOpt ? '#0284c7' : '#64748b',
-            border: activeOpt ? '1.5px solid rgba(0, 188, 235, 0.4)' : '1px solid #cbd5e1',
-            height: '32px',
-            px: 1,
-            flexShrink: 0,
-          }}
-        />
-      </Box>
-
-      {/* rating buttons row */}
-      <Box sx={{ display: 'flex', width: '100%', gap: { xs: 1, sm: 1.5 }, alignItems: 'stretch' }}>
-        {RATING_OPTIONS.map((opt) => {
-          const isSelected = selectedId === opt.id;
-
-          return (
-            <Box
-              key={opt.id}
-              onClick={() => onSelect(qIdx, opt.id)}
-              onMouseEnter={() => setHoveredId(opt.id)}
-              onMouseLeave={() => setHoveredId(null)}
-              sx={{
-                flex: '1 1 0',
-                width: 0,
-                display: 'flex',
-                flexDirection: 'column',
-                alignItems: 'center',
-                justifyContent: 'space-between',
-                cursor: 'pointer',
-                py: { xs: 1.6, sm: 2.2 },
-                px: { xs: 0.5, sm: 1 },
-                height: { xs: '124px', sm: '138px' },
-                minHeight: { xs: '124px', sm: '138px' },
-                maxHeight: { xs: '124px', sm: '138px' },
-                borderRadius: '14px',
-                bgcolor: isSelected ? '#f0f9ff' : '#ffffff',
-                border: '2px solid',
-                borderColor: isSelected ? '#00bceb' : '#e2e8f0',
-                boxShadow: isSelected ? '0 4px 14px rgba(0, 188, 235, 0.25)' : 'none',
-                boxSizing: 'border-box',
-                transition: 'background-color 0.18s ease, border-color 0.18s ease, box-shadow 0.18s ease',
-                '&:hover': {
-                  bgcolor: isSelected ? '#e0f2fe' : '#f8fafc',
-                  borderColor: isSelected ? '#00bceb' : '#38bdf8',
-                  boxShadow: '0 4px 12px rgba(0, 188, 235, 0.15)',
-                },
-              }}
-            >
-              {/* label box */}
-              <Box
-                sx={{
-                  height: '38px',
-                  minHeight: '38px',
-                  maxHeight: '38px',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  width: '100%',
-                  px: 0.2,
-                }}
-              >
-                <Typography
-                  sx={{
-                    fontFamily: 'Poppins, sans-serif',
-                    fontSize: { xs: '10.5px', sm: '12.5px' },
-                    fontWeight: isSelected ? 700 : 500,
-                    color: isSelected ? '#0369a1' : '#475569',
-                    lineHeight: 1.2,
-                    textAlign: 'center',
-                    wordBreak: 'break-word',
-                  }}
-                >
-                  {opt.label}
-                </Typography>
-              </Box>
-
-              {/* radio button */}
-              <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'center', my: 'auto' }}>
-                <Radio
-                  checked={isSelected}
-                  value={opt.id}
-                  name={`wizard-question-${qIdx}`}
-                  sx={{
-                    color: '#94a3b8',
-                    p: 0,
-                    '&.Mui-checked': { color: '#00bceb' },
-                    '& .MuiSvgIcon-root': { fontSize: { xs: 24, sm: 28 } },
-                    pointerEvents: 'none',
-                  }}
-                />
-              </Box>
-
-              {/* number label */}
-              <Box sx={{ height: '24px', display: 'flex', alignItems: 'center', justifyContent: 'center', width: '100%' }}>
-                <Typography
-                  sx={{
-                    fontFamily: 'Poppins, sans-serif',
-                    fontSize: { xs: '14.5px', sm: '17px' },
-                    fontWeight: isSelected ? 800 : 600,
-                    color: isSelected ? '#0284c7' : '#1e293b',
-                    lineHeight: 1,
-                  }}
-                >
-                  {opt.ciscoLabel}
-                </Typography>
-              </Box>
-            </Box>
-          );
-        })}
-      </Box>
-    </Box>
-  );
-};
-
-// main satisfaction survey page
-const SatisfactionSurvey = () => {
-  const [currentTime, setCurrentTime] = useState(new Date());
+// Isolated live clock card so 1-second ticks do not re-render the entire survey form
+const LiveClockCard = memo(() => {
+  const [currentTime, setCurrentTime] = useState(() => new Date());
 
   useEffect(() => {
     const timer = setInterval(() => {
@@ -430,57 +171,549 @@ const SatisfactionSurvey = () => {
     return () => clearInterval(timer);
   }, []);
 
+  return (
+    <Box
+      sx={{
+        p: 1.3,
+        mb: 2,
+        borderRadius: '12px',
+        bgcolor: 'rgba(255, 255, 255, 0.06)',
+        border: '1px solid rgba(255, 255, 255, 0.14)',
+        display: 'flex',
+        alignItems: 'center',
+        justifyContent: 'space-between',
+        gap: 1.2,
+      }}
+    >
+      <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.2, minWidth: 0 }}>
+        <Box
+          aria-hidden="true"
+          sx={{
+            width: 36,
+            height: 36,
+            borderRadius: '9px',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            bgcolor: 'rgba(246, 157, 27, 0.18)',
+            flexShrink: 0,
+          }}
+        >
+          <ClockIcon sx={{ fontSize: 20, color: THEME.brand.accent }} />
+        </Box>
+        <Box sx={{ minWidth: 0 }}>
+          <Typography
+            sx={{
+              fontFamily: THEME.font.family,
+              fontSize: '13.5px',
+              fontWeight: 700,
+              color: '#ffffff',
+              lineHeight: 1.25,
+              letterSpacing: '0.2px',
+            }}
+          >
+            {currentTime.toLocaleTimeString('en-US', {
+              timeZone: 'Asia/Manila',
+              hour: 'numeric',
+              minute: '2-digit',
+              second: '2-digit',
+              hour12: true,
+            })}
+          </Typography>
+          <Typography
+            sx={{
+              fontFamily: THEME.font.family,
+              fontSize: '11px',
+              fontWeight: 500,
+              color: 'rgba(255, 255, 255, 0.72)',
+              lineHeight: 1.2,
+              mt: 0.2,
+            }}
+          >
+            {currentTime.toLocaleDateString('en-US', {
+              timeZone: 'Asia/Manila',
+              weekday: 'short',
+              month: 'short',
+              day: 'numeric',
+              year: 'numeric',
+            })}
+          </Typography>
+        </Box>
+      </Box>
+
+      <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.6, flexShrink: 0 }}>
+        <Box
+          aria-hidden="true"
+          sx={{
+            width: 8,
+            height: 8,
+            borderRadius: '50%',
+            bgcolor: '#4ade80',
+            boxShadow: '0 0 6px rgba(74, 222, 128, 0.8)',
+          }}
+        />
+        <Typography
+          sx={{
+            fontFamily: THEME.font.family,
+            fontSize: '10px',
+            fontWeight: 700,
+            color: '#86efac',
+            letterSpacing: '0.5px',
+            textTransform: 'uppercase',
+          }}
+        >
+          PH TIME
+        </Typography>
+      </Box>
+    </Box>
+  );
+});
+
+// Shared accessible radio-tile group used in both All-Questions Grid and One-by-One Wizard
+const RatingOptionGrid = ({
+  qIdx,
+  labelledById,
+  selectedId,
+  onSelect,
+  onHoverChange,
+  variant = 'grid',
+  autoAdvanceOnPointer = false,
+}) => {
+  const pointerTriggeredRef = useRef(false);
+  const isWizard = variant === 'wizard';
+  const inputName = `survey-q-${qIdx + 1}-${variant}`;
+
+  return (
+    <Box
+      role="radiogroup"
+      aria-labelledby={labelledById}
+      aria-required="true"
+      sx={{
+        display: 'grid',
+        gridTemplateColumns: {
+          xs: 'repeat(3, minmax(0, 1fr))',
+          sm: 'repeat(6, minmax(0, 1fr))',
+        },
+        gap: isWizard ? { xs: 1, sm: 1.4 } : 0.8,
+        width: '100%',
+      }}
+    >
+      {RATING_OPTIONS.map((opt) => {
+        const isSelected = selectedId === opt.id;
+        const inputId = `${inputName}-${opt.id}`;
+
+        return (
+          <Box
+            key={opt.id}
+            component="label"
+            htmlFor={inputId}
+            onPointerDown={() => {
+              pointerTriggeredRef.current = true;
+            }}
+            onPointerCancel={() => {
+              pointerTriggeredRef.current = false;
+            }}
+            onMouseEnter={() => onHoverChange?.(opt.id)}
+            onMouseLeave={() => onHoverChange?.(null)}
+            sx={{
+              position: 'relative',
+              display: 'flex',
+              flexDirection: 'column',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              cursor: 'pointer',
+              userSelect: 'none',
+              minHeight: isWizard ? { xs: '106px', sm: '128px' } : { xs: '82px', sm: '88px' },
+              py: isWizard ? { xs: 1.4, sm: 1.9 } : 1,
+              px: isWizard ? { xs: 0.6, sm: 0.9 } : 0.4,
+              borderRadius: isWizard ? '14px' : '11px',
+              bgcolor: isSelected ? opt.bgLight : '#ffffff',
+              border: isWizard ? '2px solid' : '1.5px solid',
+              borderColor: isSelected ? opt.accent : THEME.surface.borderLight,
+              boxShadow: isSelected ? `0 4px 12px ${opt.accent}24` : 'none',
+              boxSizing: 'border-box',
+              transition: 'background-color 0.16s ease, border-color 0.16s ease, box-shadow 0.16s ease',
+              '&:hover': {
+                bgcolor: isSelected ? opt.bgHover : '#f8fafc',
+                borderColor: isSelected ? opt.accent : THEME.brand.primary,
+              },
+              '&:has(input:focus-visible)': {
+                outline: `3px solid ${THEME.brand.accent}`,
+                outlineOffset: '2px',
+              },
+            }}
+          >
+            <Box
+              component="input"
+              id={inputId}
+              type="radio"
+              name={inputName}
+              value={opt.id}
+              checked={isSelected}
+              onKeyDown={() => {
+                pointerTriggeredRef.current = false;
+              }}
+              onChange={() => {
+                const viaPointer = pointerTriggeredRef.current;
+                pointerTriggeredRef.current = false;
+                onSelect(qIdx, opt.id, autoAdvanceOnPointer && viaPointer);
+              }}
+              onClick={() => {
+                // Allow clicking an already-selected option in wizard mode to advance smoothly
+                if (isSelected && autoAdvanceOnPointer && pointerTriggeredRef.current) {
+                  pointerTriggeredRef.current = false;
+                  onSelect(qIdx, opt.id, true);
+                }
+              }}
+              sx={visuallyHiddenRadioSx}
+            />
+
+            {/* Label text */}
+            <Box
+              sx={{
+                minHeight: isWizard ? '32px' : '26px',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                width: '100%',
+              }}
+            >
+              <Typography
+                component="span"
+                sx={{
+                  fontFamily: THEME.font.family,
+                  fontSize: isWizard ? { xs: '11px', sm: '12.5px' } : { xs: '10px', sm: '10.5px' },
+                  fontWeight: isSelected ? 700 : 500,
+                  color: isSelected ? opt.textSelected : '#475569',
+                  lineHeight: 1.2,
+                  textAlign: 'center',
+                }}
+              >
+                {opt.label}
+              </Typography>
+            </Box>
+
+            {/* Visual radio indicator (purely decorative; native <input> provides semantics) */}
+            <Box
+              aria-hidden="true"
+              sx={{
+                width: isWizard ? 22 : 18,
+                height: isWizard ? 22 : 18,
+                borderRadius: '50%',
+                border: '2px solid',
+                borderColor: isSelected ? opt.accent : '#94a3b8',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                my: 0.6,
+                bgcolor: '#ffffff',
+                transition: 'border-color 0.15s ease',
+              }}
+            >
+              <Box
+                sx={{
+                  width: isWizard ? 10 : 8,
+                  height: isWizard ? 10 : 8,
+                  borderRadius: '50%',
+                  bgcolor: isSelected ? opt.accent : 'transparent',
+                  transition: 'background-color 0.15s ease',
+                }}
+              />
+            </Box>
+
+            {/* Numeric / N/A scale code */}
+            <Typography
+              component="span"
+              sx={{
+                fontFamily: THEME.font.family,
+                fontSize: isWizard ? { xs: '14.5px', sm: '16.5px' } : '13px',
+                fontWeight: isSelected ? 800 : 600,
+                color: isSelected ? opt.textSelected : THEME.text.primary,
+                lineHeight: 1,
+              }}
+            >
+              {opt.shortCode}
+            </Typography>
+          </Box>
+        );
+      })}
+    </Box>
+  );
+};
+
+// All-Questions Grid card (no fixed height clipping)
+const GridQuestionCard = memo(({ qIdx, question, selectedId, hasError, onSelect, cardRef }) => {
+  const [hoveredId, setHoveredId] = useState(null);
+  const activeOpt = RATING_OPTIONS.find((o) => o.id === (hoveredId || selectedId));
+  const questionLabelId = `grid-question-label-${qIdx}`;
+
+  return (
+    <Paper
+      ref={cardRef}
+      elevation={0}
+      sx={{
+        p: { xs: 2, sm: 2.3 },
+        borderRadius: '16px',
+        bgcolor: '#ffffff',
+        border: '1.5px solid',
+        borderColor: hasError
+          ? THEME.status.error
+          : selectedId
+            ? THEME.brand.blueBorder
+            : THEME.surface.borderLight,
+        boxShadow: hasError
+          ? '0 0 0 3px rgba(225, 29, 72, 0.1)'
+          : THEME.shadow.card,
+        display: 'flex',
+        flexDirection: 'column',
+        justifyContent: 'space-between',
+        gap: 1.8,
+        height: '100%',
+        boxSizing: 'border-box',
+        transition: 'border-color 0.2s ease, box-shadow 0.2s ease',
+      }}
+    >
+      <Box
+        sx={{
+          width: '100%',
+          display: 'flex',
+          flexDirection: { xs: 'column', sm: 'row' },
+          justifyContent: 'space-between',
+          alignItems: 'flex-start',
+          gap: 1.2,
+        }}
+      >
+        <Typography
+          id={questionLabelId}
+          component="h3"
+          sx={{
+            m: 0,
+            fontFamily: THEME.font.family,
+            fontWeight: 600,
+            color: THEME.text.primary,
+            fontSize: { xs: '13.5px', sm: '14.5px' },
+            lineHeight: 1.45,
+            flex: 1,
+            minWidth: 0,
+          }}
+        >
+          {qIdx + 1}. {question}
+        </Typography>
+
+        <Chip
+          label={
+            activeOpt
+              ? `${activeOpt.shortCode} – ${activeOpt.label}`
+              : hasError
+                ? 'Required'
+                : 'Not rated'
+          }
+          size="small"
+          sx={{
+            fontFamily: THEME.font.family,
+            fontWeight: 600,
+            fontSize: '11px',
+            bgcolor: activeOpt
+              ? activeOpt.bgLight
+              : hasError
+                ? THEME.status.errorLight
+                : '#f1f5f9',
+            color: activeOpt
+              ? activeOpt.textSelected
+              : hasError
+                ? THEME.status.errorText
+                : THEME.text.secondary,
+            border: '1px solid',
+            borderColor: activeOpt
+              ? `${activeOpt.accent}55`
+              : hasError
+                ? THEME.status.errorBorder
+                : '#cbd5e1',
+            height: '24px',
+            px: 0.4,
+            flexShrink: 0,
+          }}
+        />
+      </Box>
+
+      <RatingOptionGrid
+        qIdx={qIdx}
+        labelledById={questionLabelId}
+        selectedId={selectedId}
+        onSelect={onSelect}
+        onHoverChange={setHoveredId}
+        variant="grid"
+      />
+    </Paper>
+  );
+});
+
+// Single-question Focus card
+const WizardQuestionCard = ({ qIdx, question, selectedId, onSelect }) => {
+  const [hoveredId, setHoveredId] = useState(null);
+  const activeOpt = RATING_OPTIONS.find((o) => o.id === (hoveredId || selectedId));
+  const questionLabelId = `wizard-question-label-${qIdx}`;
+
+  return (
+    <Box
+      sx={{
+        width: '100%',
+        display: 'flex',
+        flexDirection: 'column',
+        justifyContent: 'space-between',
+        gap: 2.4,
+        py: 0.5,
+        boxSizing: 'border-box',
+      }}
+    >
+      <Box
+        sx={{
+          width: '100%',
+          display: 'flex',
+          flexDirection: { xs: 'column', sm: 'row' },
+          justifyContent: 'space-between',
+          alignItems: { xs: 'flex-start', sm: 'center' },
+          gap: 1.5,
+          minHeight: { xs: 'auto', sm: '62px' },
+        }}
+      >
+        <Typography
+          id={questionLabelId}
+          component="h3"
+          sx={{
+            m: 0,
+            fontFamily: THEME.font.family,
+            fontWeight: 700,
+            color: THEME.text.primary,
+            fontSize: { xs: '17px', sm: '20px' },
+            lineHeight: 1.45,
+            flex: 1,
+          }}
+        >
+          {qIdx + 1}. {question}
+        </Typography>
+
+        <Chip
+          label={activeOpt ? `${activeOpt.shortCode} – ${activeOpt.label}` : 'Select rating (5–1)'}
+          size="medium"
+          sx={{
+            fontFamily: THEME.font.family,
+            fontWeight: 700,
+            fontSize: '12.5px',
+            bgcolor: activeOpt ? activeOpt.bgLight : '#f1f5f9',
+            color: activeOpt ? activeOpt.textSelected : THEME.text.secondary,
+            border: '1.5px solid',
+            borderColor: activeOpt ? `${activeOpt.accent}66` : '#cbd5e1',
+            height: '32px',
+            px: 0.8,
+            flexShrink: 0,
+          }}
+        />
+      </Box>
+
+      <RatingOptionGrid
+        qIdx={qIdx}
+        labelledById={questionLabelId}
+        selectedId={selectedId}
+        onSelect={onSelect}
+        onHoverChange={setHoveredId}
+        variant="wizard"
+        autoAdvanceOnPointer
+      />
+    </Box>
+  );
+};
+
+// Shared styling for dark sidebar Autocomplete inputs (overrides global serif InputLabel)
+const sidebarAutocompleteFieldSx = (hasError) => ({
+  '& .MuiInputLabel-root': {
+    fontFamily: THEME.font.family,
+    color: hasError ? '#fda4af' : 'rgba(255, 255, 255, 0.78)',
+    fontSize: '13px',
+    fontWeight: 500,
+    '&.Mui-focused': {
+      color: hasError ? '#fda4af' : THEME.brand.accent,
+      fontWeight: 600,
+    },
+    '&.Mui-disabled': {
+      color: 'rgba(255, 255, 255, 0.38)',
+    },
+  },
+  '& .MuiOutlinedInput-root': {
+    fontFamily: THEME.font.family,
+    fontSize: '13px',
+    color: '#ffffff',
+    bgcolor: 'rgba(255, 255, 255, 0.07)',
+    borderRadius: '10px',
+    '& input': {
+      fontFamily: THEME.font.family,
+      fontSize: '13px',
+      color: '#ffffff',
+    },
+    '& fieldset': {
+      borderColor: hasError ? '#fb7185' : 'rgba(255, 255, 255, 0.26)',
+    },
+    '&:hover fieldset': {
+      borderColor: hasError ? '#fda4af' : 'rgba(255, 255, 255, 0.5)',
+    },
+    '&.Mui-focused fieldset': {
+      borderColor: hasError ? '#fda4af' : THEME.brand.accent,
+      borderWidth: '1.5px',
+    },
+    '&.Mui-disabled': {
+      bgcolor: 'rgba(255, 255, 255, 0.03)',
+      '& input': {
+        WebkitTextFillColor: 'rgba(255, 255, 255, 0.4)',
+      },
+    },
+  },
+  '& .MuiSvgIcon-root': {
+    color: hasError ? '#fda4af' : THEME.brand.accent,
+  },
+  '& .MuiFormHelperText-root': {
+    fontFamily: THEME.font.family,
+    color: '#fda4af',
+    mx: 0.5,
+    fontSize: '11.5px',
+  },
+});
+
+const SatisfactionSurvey = () => {
   const [selectedCollege, setSelectedCollege] = useState('');
   const [selectedCourse, setSelectedCourse] = useState('');
-  const [availableCourses, setAvailableCourses] = useState([]);
   const [clientele, setClientele] = useState('');
   const [message, setMessage] = useState('');
   const [submitError, setSubmitError] = useState('');
-  const [showSuccessSnackbar, setShowSuccessSnackbar] = useState(false);
+  const [showValidation, setShowValidation] = useState(false);
+  const [isSubmitting, setIsSubmitting] = useState(false);
 
   const [viewMode, setViewMode] = useState('wizard');
   const [wizardIndex, setWizardIndex] = useState(0);
-  const [responses, setResponses] = useState(Array(10).fill(null));
-  const [isAdvancing, setIsAdvancing] = useState(false);
-  const [justSelectedId, setJustSelectedId] = useState(null);
+  const [responses, setResponses] = useState(() => Array(SURVEY_QUESTIONS.length).fill(null));
+  const [statusNote, setStatusNote] = useState('');
+
+  // Kiosk confirmation dialog state
+  const [confirmationOpen, setConfirmationOpen] = useState(false);
+  const [resetCountdown, setResetCountdown] = useState(KIOSK_RESET_SECONDS);
 
   const autoAdvanceTimerRef = useRef(null);
+  const contentScrollRef = useRef(null);
+  const sidebarScrollRef = useRef(null);
+  const questionCardRefs = useRef([]);
+  const errorAlertRef = useRef(null);
 
-  const handleRatingSelect = (index, optionId) => {
-    const updated = [...responses];
-    updated[index] = optionId;
-    setResponses(updated);
-  };
+  // Derive courses cleanly from selectedCollege so stale lists are impossible
+  const availableCourses = useMemo(
+    () => (selectedCollege ? SURVEY_COLLEGE_COURSES[selectedCollege] || [] : []),
+    [selectedCollege]
+  );
 
-  const changeWizardIndex = (target) => {
-    if (autoAdvanceTimerRef.current) {
-      clearTimeout(autoAdvanceTimerRef.current);
-    }
-    setIsAdvancing(false);
-    setJustSelectedId(null);
-    setWizardIndex(target);
-  };
+  const completedCount = useMemo(
+    () => responses.filter((r) => r !== null).length,
+    [responses]
+  );
+  const progressPercent = (completedCount / SURVEY_QUESTIONS.length) * 100;
 
-  const handleWizardSelect = (idx, id) => {
-    handleRatingSelect(idx, id);
-    if (autoAdvanceTimerRef.current) {
-      clearTimeout(autoAdvanceTimerRef.current);
-    }
-    setIsAdvancing(true);
-    setJustSelectedId(id);
-
-    autoAdvanceTimerRef.current = setTimeout(() => {
-      setIsAdvancing(false);
-      setJustSelectedId(null);
-      setWizardIndex((prev) => (prev < 9 ? prev + 1 : prev));
-    }, 420);
-  };
-
-  const completedCount = responses.filter((r) => r !== null).length;
-  // computation: progress % = (completed / 10) * 100
-  const progressPercent = (completedCount / 10) * 100;
-
-  // validation state for patron profile
   const isStudent = clientele === 'student';
   const isFaculty = clientele === 'faculty';
   const isCollegeRequired = isStudent || isFaculty;
@@ -492,222 +725,389 @@ const SatisfactionSurvey = () => {
     (!isCourseRequired || selectedCourse)
   );
 
-  const handleCollegeChange = (e) => {
-    const college = (typeof e === 'object' && e !== null && 'target' in e) ? e.target.value : (e || '');
-    setSelectedCollege(college);
-    setSelectedCourse('');
-    setAvailableCourses(COLLEGE_COURSES[college] || []);
+  const collegeError = showValidation && isCollegeRequired && !selectedCollege;
+  const courseError = showValidation && isCourseRequired && !selectedCourse;
+  const clienteleError = showValidation && !clientele;
+
+  const clearAutoAdvance = useCallback(() => {
+    if (autoAdvanceTimerRef.current) {
+      clearTimeout(autoAdvanceTimerRef.current);
+      autoAdvanceTimerRef.current = null;
+    }
+  }, []);
+
+  // Clean up pending auto-advance timer on unmount
+  useEffect(() => clearAutoAdvance, [clearAutoAdvance]);
+
+  // Countdown auto-close for kiosk confirmation dialog
+  useEffect(() => {
+    if (!confirmationOpen) return undefined;
+    if (resetCountdown <= 0) {
+      setConfirmationOpen(false);
+      return undefined;
+    }
+    const id = setTimeout(() => {
+      setResetCountdown((prev) => prev - 1);
+    }, 1000);
+    return () => clearTimeout(id);
+  }, [confirmationOpen, resetCountdown]);
+
+  const changeWizardIndex = useCallback((target) => {
+    clearAutoAdvance();
+    setStatusNote('');
+    setWizardIndex(target);
+  }, [clearAutoAdvance]);
+
+  const handleViewModeChange = (_, nextMode) => {
+    if (!nextMode || nextMode === viewMode) return;
+    clearAutoAdvance();
+    setStatusNote('');
+    setViewMode(nextMode);
   };
+
+  const handleGridRatingSelect = useCallback((index, optionId) => {
+    setResponses((prev) => {
+      const updated = [...prev];
+      updated[index] = optionId;
+      return updated;
+    });
+    setSubmitError('');
+  }, []);
+
+  const handleWizardRatingSelect = useCallback((idx, optionId, shouldAutoAdvance = false) => {
+    clearAutoAdvance();
+    setSubmitError('');
+
+    const nextResponses = responses.map((r, i) => (i === idx ? optionId : r));
+    setResponses(nextResponses);
+
+    if (!shouldAutoAdvance) {
+      setStatusNote('');
+      return;
+    }
+
+    // Determine sensible next question target (never lie "Moving to Next" on Q10)
+    const allAnswered = nextResponses.every((r) => r !== null);
+
+    if (idx < SURVEY_QUESTIONS.length - 1) {
+      setStatusNote('Saved! Moving to next question…');
+      autoAdvanceTimerRef.current = setTimeout(() => {
+        setStatusNote('');
+        setWizardIndex((prev) => (prev < SURVEY_QUESTIONS.length - 1 ? prev + 1 : prev));
+      }, 400);
+    } else if (!allAnswered) {
+      const firstUnanswered = nextResponses.findIndex((r) => r === null);
+      if (firstUnanswered !== -1) {
+        setStatusNote(`Saved! Jumping to unanswered Q${firstUnanswered + 1}…`);
+        autoAdvanceTimerRef.current = setTimeout(() => {
+          setStatusNote('');
+          setWizardIndex(firstUnanswered);
+        }, 500);
+      }
+    } else {
+      setStatusNote('All 10 questions answered!');
+      autoAdvanceTimerRef.current = setTimeout(() => {
+        setStatusNote('');
+      }, 2200);
+    }
+  }, [clearAutoAdvance, responses]);
+
+  // Keyboard shortcuts for fast kiosk/desktop completion in One-by-One mode
+  useEffect(() => {
+    if (viewMode !== 'wizard' || confirmationOpen) return undefined;
+
+    const handleKeyDown = (e) => {
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+      const target = e.target;
+      const tag = target?.tagName?.toLowerCase();
+      if (tag === 'textarea' || tag === 'select' || target?.isContentEditable) return;
+      if (tag === 'input' && target?.type !== 'radio') return;
+
+      const mappedRating = KEY_TO_RATING_ID[e.key];
+      if (mappedRating) {
+        e.preventDefault();
+        handleWizardRatingSelect(wizardIndex, mappedRating, true);
+        return;
+      }
+
+      // Only intercept Left/Right arrows when not navigating inside a native radio group
+      if (tag === 'input' && target?.type === 'radio') return;
+
+      if (e.key === 'ArrowRight' && wizardIndex < SURVEY_QUESTIONS.length - 1) {
+        e.preventDefault();
+        changeWizardIndex(wizardIndex + 1);
+      } else if (e.key === 'ArrowLeft' && wizardIndex > 0) {
+        e.preventDefault();
+        changeWizardIndex(wizardIndex - 1);
+      }
+    };
+
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [viewMode, confirmationOpen, wizardIndex, handleWizardRatingSelect, changeWizardIndex]);
 
   const handlePatronSelect = (patronId) => {
     setClientele(patronId);
     if (patronId !== 'student' && patronId !== 'faculty') {
       setSelectedCollege('');
       setSelectedCourse('');
-      setAvailableCourses([]);
     } else if (patronId === 'faculty') {
       setSelectedCourse('');
     }
     if (submitError) setSubmitError('');
   };
 
-  const handleSubmit = async () => {
+  const handleCollegeChange = (_, newCollege) => {
+    setSelectedCollege(newCollege || '');
+    setSelectedCourse('');
+    if (submitError) setSubmitError('');
+  };
+
+  const handleCourseChange = (_, newCourse) => {
+    setSelectedCourse(newCourse || '');
+    if (submitError) setSubmitError('');
+  };
+
+  const scrollContainersToTop = () => {
+    contentScrollRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
+    sidebarScrollRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const resetSurveyForm = () => {
+    clearAutoAdvance();
+    setClientele('');
+    setSelectedCollege('');
+    setSelectedCourse('');
+    setResponses(Array(SURVEY_QUESTIONS.length).fill(null));
+    setMessage('');
+    setWizardIndex(0);
+    setStatusNote('');
     setSubmitError('');
+    setShowValidation(false);
+    scrollContainersToTop();
+  };
+
+  const handleSubmit = async (e) => {
+    e.preventDefault();
+    if (isSubmitting) return;
+
+    setSubmitError('');
+    setShowValidation(true);
 
     if (!clientele) {
-      setSubmitError('Please select a clientele type in the left sidebar.');
+      setSubmitError('Please select your Clientele role before submitting.');
+      sidebarScrollRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
+      requestAnimationFrame(() => errorAlertRef.current?.focus());
       return;
     }
     if (isStudent && (!selectedCollege || !selectedCourse)) {
-      setSubmitError('College and Course are required for Students.');
+      const missing = !selectedCollege && !selectedCourse
+        ? 'College and Course'
+        : !selectedCollege
+          ? 'College'
+          : 'Course';
+      setSubmitError(`Please select your ${missing} under Academic Affiliation.`);
+      requestAnimationFrame(() => errorAlertRef.current?.focus());
       return;
     }
     if (isFaculty && !selectedCollege) {
-      setSubmitError('College is required for Faculty.');
-      return;
-    }
-    if (!responses.every((r) => r !== null)) {
-      setSubmitError('Please answer all 10 survey questions before submitting.');
+      setSubmitError('Please select your College under Academic Affiliation.');
+      requestAnimationFrame(() => errorAlertRef.current?.focus());
       return;
     }
 
+    const unansweredIndices = responses
+      .map((r, i) => (r === null ? i : -1))
+      .filter((i) => i !== -1);
+
+    if (unansweredIndices.length > 0) {
+      const missingLabels = unansweredIndices.map((i) => `Q${i + 1}`).join(', ');
+      setSubmitError(
+        `Please rate all 10 questions before submitting. Missing: ${missingLabels}.`
+      );
+      const firstMissing = unansweredIndices[0];
+      if (viewMode === 'wizard') {
+        changeWizardIndex(firstMissing);
+      } else {
+        questionCardRefs.current[firstMissing]?.scrollIntoView({
+          behavior: 'smooth',
+          block: 'center',
+        });
+      }
+      return;
+    }
+
+    setIsSubmitting(true);
     try {
-      await axios.post('http://localhost:5000/api/survey', {
-        clientele,
-        college: selectedCollege,
-        course: selectedCourse,
-        responses,
-        message,
-      });
+      await axios.post(
+        'http://localhost:5000/api/survey',
+        {
+          clientele,
+          college: selectedCollege,
+          course: selectedCourse,
+          responses,
+          message: message.trim(),
+        },
+        { timeout: 15000 }
+      );
 
-      setShowSuccessSnackbar(true);
-      setClientele('');
-      setSelectedCollege('');
-      setSelectedCourse('');
-      setResponses(Array(10).fill(null));
-      setMessage('');
-      setWizardIndex(0);
+      resetSurveyForm();
+      setResetCountdown(KIOSK_RESET_SECONDS);
+      setConfirmationOpen(true);
     } catch (error) {
-      setSubmitError('Something went wrong. Please try again.');
-      console.error(error);
+      const isTimeout = error?.code === 'ECONNABORTED';
+      setSubmitError(
+        isTimeout
+          ? 'The server took too long to respond. Please try submitting again.'
+          : 'Unable to submit your survey right now. Please check your connection and try again.'
+      );
+      requestAnimationFrame(() => errorAlertRef.current?.focus());
+      console.error('Survey submission failed:', error);
+    } finally {
+      setIsSubmitting(false);
     }
   };
+
+  const hasUnsavedInput = Boolean(
+    clientele || selectedCollege || selectedCourse || message.trim() || completedCount > 0
+  );
 
   return (
     <Header>
       {(toggleDrawer) => (
-        <Box sx={{ width: '100vw', height: '100vh', display: 'flex', flexDirection: 'column', bgcolor: '#1b0892' }}>
+        <Box
+          sx={{
+            width: '100%',
+            minHeight: '100vh',
+            height: { xs: 'auto', md: '100vh' },
+            display: 'flex',
+            flexDirection: 'column',
+            bgcolor: THEME.surface.background,
+          }}
+        >
           <Box sx={{ flex: '0 0 auto' }}>
-            <TopBar title="Satisfaction Survey" onMenuClick={toggleDrawer} subtitle="HENRY LUCE III LIBRARY SATISFACTION SURVEY" />
+            <TopBar onMenuClick={toggleDrawer} subtitle="HENRY LUCE III LIBRARY SATISFACTION SURVEY" />
           </Box>
 
-          <Box sx={{ flex: '1 1 auto', overflow: 'hidden', display: 'flex', flexDirection: { xs: 'column', md: 'row' }, bgcolor: '#f8fafc', fontFamily: 'Poppins, sans-serif' }}>
-
-            {/* left sidebar patron dock */}
+          <Box
+            component="form"
+            onSubmit={handleSubmit}
+            noValidate
+            sx={{
+              flex: '1 1 auto',
+              overflow: { xs: 'visible', md: 'hidden' },
+              display: 'flex',
+              flexDirection: { xs: 'column', md: 'row' },
+              bgcolor: THEME.surface.background,
+              fontFamily: THEME.font.family,
+            }}
+          >
+            {/* Left Sidebar: Clientele Profile Dock */}
             <Box
+              component="aside"
+              aria-label="Clientele profile"
+              ref={sidebarScrollRef}
               sx={{
-                width: { xs: '100%', md: '350px', lg: '375px' },
-                minWidth: { md: '330px', lg: '360px' },
-                maxWidth: { md: '400px' },
+                width: { xs: '100%', md: '345px', lg: '370px' },
+                minWidth: { md: '325px', lg: '355px' },
                 flexShrink: 0,
-                background: 'linear-gradient(180deg, #091230 0%, #03081a 100%)',
-                color: 'white',
+                background: 'linear-gradient(180deg, #16324f 0%, #0d2137 100%)',
+                color: '#ffffff',
                 p: { xs: 2.2, sm: 2.6 },
-                pb: 4,
-                height: '100%',
-                overflowY: 'auto',
+                pb: { xs: 3, md: 4 },
+                height: { xs: 'auto', md: '100%' },
+                overflowY: { xs: 'visible', md: 'auto' },
                 display: 'flex',
                 flexDirection: 'column',
-                borderRight: '1px solid rgba(255, 255, 255, 0.08)',
-                boxShadow: '6px 0 24px rgba(0, 0, 0, 0.35)',
-                zIndex: 10,
-                position: 'relative',
+                borderRight: { md: '1px solid rgba(255, 255, 255, 0.1)' },
+                boxShadow: { md: '4px 0 20px rgba(15, 36, 58, 0.22)' },
+                zIndex: 5,
+                boxSizing: 'border-box',
               }}
             >
-              {/* section header */}
-              <Box sx={{ mb: 1.8 }}>
-                <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mb: 0.8 }}>
+              {/* Section Header */}
+              <Box sx={{ mb: 1.6 }}>
+                <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mb: 0.6 }}>
                   <Typography
-                    variant="h6"
+                    id="patron-role-heading"
+                    component="h1"
                     sx={{
-                      fontFamily: 'Poppins, sans-serif',
+                      fontFamily: THEME.font.family,
                       fontWeight: 700,
                       color: '#ffffff',
-                      fontSize: { xs: '19px', sm: '20.5px' },
-                      letterSpacing: '0.2px',
+                      fontSize: { xs: '18.5px', sm: '20px' },
+                      letterSpacing: '-0.1px',
                     }}
                   >
-                    Clientele Profile:
+                    Clientele Profile
                   </Typography>
 
-                  {/* live profile readiness chip */}
                   <Chip
-                    icon={isPatronProfileValid ? <CheckMarkIcon sx={{ fontSize: '14px !important', color: '#ffffff !important' }} /> : <UncheckedIcon sx={{ fontSize: '13px !important', color: '#94a3b8 !important' }} />}
-                    label={isPatronProfileValid ? 'Ready' : 'Incomplete'}
+                    icon={
+                      isPatronProfileValid ? (
+                        <CheckMarkIcon sx={{ fontSize: '14px !important', color: '#86efac !important' }} />
+                      ) : (
+                        <UncheckedIcon sx={{ fontSize: '13px !important', color: '#cbd5e1 !important' }} />
+                      )
+                    }
+                    label={isPatronProfileValid ? 'Ready' : 'Required'}
                     size="small"
                     sx={{
-                      fontFamily: 'Poppins, sans-serif',
+                      fontFamily: THEME.font.family,
                       fontWeight: 700,
                       fontSize: '11.5px',
                       height: '26px',
-                      px: 0.6,
-                      bgcolor: isPatronProfileValid ? 'rgba(34, 197, 94, 0.22)' : 'rgba(255, 255, 255, 0.08)',
-                      color: isPatronProfileValid ? '#4ade80' : '#94a3b8',
-                      border: isPatronProfileValid ? '1px solid rgba(74, 222, 128, 0.4)' : '1px solid rgba(255, 255, 255, 0.15)',
+                      px: 0.4,
+                      bgcolor: isPatronProfileValid
+                        ? 'rgba(16, 124, 65, 0.35)'
+                        : clienteleError
+                          ? 'rgba(225, 29, 72, 0.28)'
+                          : 'rgba(255, 255, 255, 0.1)',
+                      color: isPatronProfileValid
+                        ? '#86efac'
+                        : clienteleError
+                          ? '#fecdd3'
+                          : '#e2e8f0',
+                      border: '1px solid',
+                      borderColor: isPatronProfileValid
+                        ? 'rgba(134, 239, 172, 0.45)'
+                        : clienteleError
+                          ? 'rgba(253, 164, 175, 0.6)'
+                          : 'rgba(255, 255, 255, 0.18)',
                     }}
                   />
                 </Box>
-                <Typography sx={{ color: 'rgba(255, 255, 255, 0.75)', fontSize: '12.5px', lineHeight: 1.4, display: 'block', fontFamily: 'Poppins, sans-serif' }}>
-                  Select your patron role to personalize your feedback.
+
+                <Typography
+                  sx={{
+                    color: clienteleError ? '#fecdd3' : 'rgba(255, 255, 255, 0.78)',
+                    fontSize: '12.5px',
+                    lineHeight: 1.45,
+                    fontFamily: THEME.font.family,
+                  }}
+                >
+                  {clienteleError
+                    ? 'Please choose your patron role to continue.'
+                    : 'Select your patron role to personalize your feedback.'}
                 </Typography>
               </Box>
 
-              {/* live system time and date card */}
+              {/* Isolated Live Clock */}
+              <LiveClockCard />
+
+              {/* Patron Category Radio Group */}
               <Box
+                role="radiogroup"
+                aria-labelledby="patron-role-heading"
+                aria-required="true"
                 sx={{
-                  p: 1.3,
+                  display: 'grid',
+                  gridTemplateColumns: { xs: 'repeat(2, minmax(0, 1fr))', md: '1fr' },
+                  gap: 1.1,
                   mb: 2,
-                  borderRadius: '12px',
-                  bgcolor: 'rgba(255, 255, 255, 0.06)',
-                  border: '1px solid rgba(255, 255, 255, 0.12)',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'space-between',
-                  gap: 1.2,
-                  boxShadow: '0 2px 8px rgba(0, 0, 0, 0.2)',
                 }}
               >
-                <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.3, minWidth: 0 }}>
-                  <Box
-                    sx={{
-                      width: 36,
-                      height: 36,
-                      borderRadius: '9px',
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                      bgcolor: 'rgba(56, 189, 248, 0.15)',
-                      flexShrink: 0,
-                    }}
-                  >
-                    <ClockIcon sx={{ fontSize: 20, color: '#38bdf8' }} />
-                  </Box>
-                  <Box sx={{ minWidth: 0 }}>
-                    <Typography
-                      sx={{
-                        fontFamily: 'Poppins, sans-serif',
-                        fontSize: '13.5px',
-                        fontWeight: 700,
-                        color: '#ffffff',
-                        lineHeight: 1.2,
-                        letterSpacing: '0.3px',
-                      }}
-                    >
-                      {currentTime.toLocaleTimeString('en-US', { timeZone: 'Asia/Manila', hour: 'numeric', minute: '2-digit', second: '2-digit', hour12: true })}
-                    </Typography>
-                    <Typography
-                      sx={{
-                        fontFamily: 'Poppins, sans-serif',
-                        fontSize: '11px',
-                        fontWeight: 500,
-                        color: 'rgba(255, 255, 255, 0.65)',
-                        lineHeight: 1.2,
-                        mt: 0.2,
-                      }}
-                    >
-                      {currentTime.toLocaleDateString('en-US', { timeZone: 'Asia/Manila', weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' })}
-                    </Typography>
-                  </Box>
-                </Box>
-
-                {/* live indicator dot */}
-                <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.6, flexShrink: 0 }}>
-                  <Box
-                    sx={{
-                      width: 10,
-                      height: 10,
-                      borderRadius: '50%',
-                      bgcolor: '#22c55e',
-                      boxShadow: '0 0 6px #22c55e',
-                    }}
-                  />
-                  <Typography
-                    sx={{
-                      fontFamily: 'Poppins, sans-serif',
-                      fontSize: '9.5px',
-                      fontWeight: 700,
-                      color: '#4ade80',
-                      letterSpacing: '0.5px',
-                      textTransform: 'uppercase',
-                    }}
-                  >
-                    LIVE DATE AND TIME
-                  </Typography>
-                </Box>
-              </Box>
-
-              {/* patron category list */}
-              <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1.2, mb: 2 }}>
                 {PATRON_TYPES.map((type, index) => {
                   const isSelected = clientele === type.id;
                   const IconComp = type.icon;
@@ -715,51 +1115,79 @@ const SatisfactionSurvey = () => {
                   return (
                     <Box
                       key={type.id}
+                      component="button"
+                      type="button"
+                      role="radio"
+                      aria-checked={isSelected}
                       onClick={() => handlePatronSelect(type.id)}
                       sx={{
-                        p: { xs: 1.3, sm: 1.5 },
-                        borderRadius: '14px',
+                        width: '100%',
+                        textAlign: 'left',
+                        p: { xs: 1.2, sm: 1.35 },
+                        borderRadius: '13px',
                         cursor: 'pointer',
-                        bgcolor: isSelected ? 'rgba(0, 188, 235, 0.18)' : 'rgba(255, 255, 255, 0.05)',
+                        bgcolor: isSelected
+                          ? 'rgba(246, 157, 27, 0.16)'
+                          : 'rgba(255, 255, 255, 0.05)',
                         border: '1.5px solid',
-                        borderColor: isSelected ? '#00bceb' : 'rgba(255, 255, 255, 0.12)',
-                        boxShadow: isSelected ? '0 0 16px rgba(0, 188, 235, 0.3)' : 'none',
+                        borderColor: isSelected
+                          ? THEME.brand.accent
+                          : clienteleError
+                            ? 'rgba(253, 164, 175, 0.5)'
+                            : 'rgba(255, 255, 255, 0.14)',
+                        boxShadow: isSelected ? '0 0 14px rgba(246, 157, 27, 0.24)' : 'none',
                         display: 'flex',
                         alignItems: 'center',
                         justifyContent: 'space-between',
-                        gap: 1.4,
-                        transition: 'background-color 0.18s ease, border-color 0.18s ease, box-shadow 0.18s ease',
+                        gap: 1.2,
+                        transition: 'background-color 0.16s ease, border-color 0.16s ease, box-shadow 0.16s ease',
                         '&:hover': {
-                          bgcolor: isSelected ? 'rgba(0, 188, 235, 0.26)' : 'rgba(255, 255, 255, 0.09)',
-                          borderColor: isSelected ? '#00bceb' : 'rgba(255, 255, 255, 0.3)',
-                          boxShadow: '0 0 12px rgba(0, 188, 235, 0.2)',
+                          bgcolor: isSelected
+                            ? 'rgba(246, 157, 27, 0.22)'
+                            : 'rgba(255, 255, 255, 0.1)',
+                          borderColor: isSelected
+                            ? THEME.brand.accent
+                            : 'rgba(255, 255, 255, 0.35)',
+                        },
+                        '&:focus-visible': {
+                          outline: `2.5px solid ${THEME.brand.accent}`,
+                          outlineOffset: '2px',
                         },
                       }}
                     >
-                      <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.4, minWidth: 0, flex: 1 }}>
+                      <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.25, minWidth: 0, flex: 1 }}>
                         <Box
+                          aria-hidden="true"
                           sx={{
-                            width: 44,
-                            height: 44,
-                            borderRadius: '11px',
+                            width: 40,
+                            height: 40,
+                            borderRadius: '10px',
                             display: 'flex',
                             alignItems: 'center',
                             justifyContent: 'center',
-                            bgcolor: isSelected ? 'rgba(0, 188, 235, 0.25)' : 'rgba(255, 255, 255, 0.08)',
-                            transition: 'all 0.18s',
+                            bgcolor: isSelected
+                              ? 'rgba(246, 157, 27, 0.25)'
+                              : 'rgba(255, 255, 255, 0.09)',
                             flexShrink: 0,
                           }}
                         >
-                          <IconComp sx={{ fontSize: 25, color: isSelected ? '#00bceb' : '#cbd5e1' }} />
+                          <IconComp
+                            sx={{
+                              fontSize: 22,
+                              color: isSelected ? THEME.brand.accent : '#cbd5e1',
+                            }}
+                          />
                         </Box>
 
                         <Box sx={{ minWidth: 0, flex: 1 }}>
                           <Typography
+                            component="span"
                             sx={{
-                              fontFamily: 'Poppins, sans-serif',
+                              display: 'block',
+                              fontFamily: THEME.font.family,
                               fontWeight: isSelected ? 700 : 600,
-                              fontSize: '15.5px',
-                              color: isSelected ? '#ffffff' : 'rgba(255, 255, 255, 0.95)',
+                              fontSize: { xs: '13.5px', sm: '14.5px' },
+                              color: '#ffffff',
                               lineHeight: 1.25,
                               whiteSpace: 'nowrap',
                               overflow: 'hidden',
@@ -769,12 +1197,14 @@ const SatisfactionSurvey = () => {
                             {type.label}
                           </Typography>
                           <Typography
+                            component="span"
                             sx={{
-                              fontFamily: 'Poppins, sans-serif',
-                              fontSize: '11.5px',
-                              color: isSelected ? '#7dd3fc' : 'rgba(255, 255, 255, 0.55)',
-                              lineHeight: 1.15,
-                              mt: 0.3,
+                              display: 'block',
+                              fontFamily: THEME.font.family,
+                              fontSize: '11px',
+                              color: isSelected ? '#fde68a' : 'rgba(255, 255, 255, 0.65)',
+                              lineHeight: 1.2,
+                              mt: 0.25,
                               whiteSpace: 'nowrap',
                               overflow: 'hidden',
                               textOverflow: 'ellipsis',
@@ -785,438 +1215,550 @@ const SatisfactionSurvey = () => {
                         </Box>
                       </Box>
 
-                      {/* number badge and check indicator */}
                       <Box
+                        aria-hidden="true"
                         sx={{
-                          width: 28,
-                          height: 28,
+                          width: 26,
+                          height: 26,
                           borderRadius: '8px',
-                          display: 'flex',
+                          display: { xs: 'none', sm: 'flex' },
                           alignItems: 'center',
                           justifyContent: 'center',
-                          bgcolor: isSelected ? '#00bceb' : 'rgba(255, 255, 255, 0.08)',
-                          color: isSelected ? '#091230' : 'rgba(255, 255, 255, 0.65)',
-                          border: isSelected ? 'none' : '1px solid rgba(255, 255, 255, 0.12)',
-                          fontSize: '13px',
+                          bgcolor: isSelected ? THEME.brand.accent : 'rgba(255, 255, 255, 0.09)',
+                          color: isSelected ? '#0f243a' : 'rgba(255, 255, 255, 0.72)',
+                          border: isSelected ? 'none' : '1px solid rgba(255, 255, 255, 0.14)',
+                          fontSize: '12px',
+                          fontFamily: THEME.font.family,
                           fontWeight: 700,
                           flexShrink: 0,
-                          transition: 'all 0.18s',
                         }}
                       >
-                        {isSelected ? <CheckMarkIcon sx={{ fontSize: 17, fontWeight: 'bold' }} /> : index + 1}
+                        {isSelected ? <CheckMarkIcon sx={{ fontSize: 16 }} /> : index + 1}
                       </Box>
                     </Box>
                   );
                 })}
               </Box>
 
-              {/* college and course dropdowns */}
-              <Collapse in={isCollegeRequired} timeout={300} sx={{ width: '100%' }}>
+              {/* Academic Affiliation (Searchable College & Course Autocomplete) */}
+              <Collapse in={isCollegeRequired} timeout={260} sx={{ width: '100%' }}>
                 <Box
                   sx={{
                     p: 1.8,
-                    borderRadius: '12px',
-                    bgcolor: 'rgba(255, 255, 255, 0.05)',
-                    border: '1px solid rgba(255, 255, 255, 0.12)',
-                    mb: 2,
+                    borderRadius: '13px',
+                    bgcolor: 'rgba(255, 255, 255, 0.06)',
+                    border: '1px solid',
+                    borderColor:
+                      collegeError || courseError
+                        ? 'rgba(253, 164, 175, 0.65)'
+                        : 'rgba(255, 255, 255, 0.16)',
+                    mb: 1,
                   }}
                 >
                   <Typography
-                    variant="caption"
+                    component="h2"
                     sx={{
-                      display: 'block',
-                      fontFamily: 'Poppins, sans-serif',
-                      color: 'rgba(255, 255, 255, 0.85)',
+                      fontFamily: THEME.font.family,
+                      color: 'rgba(255, 255, 255, 0.9)',
                       fontWeight: 700,
-                      mb: 1.2,
+                      mb: 1.4,
                       fontSize: '11.5px',
-                      letterSpacing: '0.4px',
+                      letterSpacing: '0.45px',
                       textTransform: 'uppercase',
                     }}
                   >
                     Academic Affiliation {isStudent ? '(College & Course)' : '(College Required)'}
                   </Typography>
 
-                  <FormControl fullWidth size="small" sx={{ mb: isStudent ? 1.3 : 0 }}>
-                    <InputLabel sx={{ color: 'rgba(255, 255, 255, 0.75)', fontSize: '13px' }}>College / Unit *</InputLabel>
-                    <Select
-                      label="College / Unit *"
-                      value={selectedCollege}
-                      onChange={handleCollegeChange}
-                      sx={{
-                        color: 'white',
-                        bgcolor: 'rgba(255, 255, 255, 0.06)',
-                        borderRadius: '8px',
-                        fontSize: '12.5px',
-                        fontFamily: 'Poppins, sans-serif',
-                        '.MuiOutlinedInput-notchedOutline': { borderColor: 'rgba(255, 255, 255, 0.25)' },
-                        '&.Mui-focused .MuiOutlinedInput-notchedOutline': { borderColor: '#00bceb' },
-                        '&:hover .MuiOutlinedInput-notchedOutline': { borderColor: 'rgba(255, 255, 255, 0.45)' },
-                        '.MuiSvgIcon-root': { color: '#00bceb' },
-                      }}
-                    >
-                      <MenuItem value="" sx={{ fontFamily: 'Poppins, sans-serif', fontSize: '12.5px' }}>
-                        <em>Select College</em>
-                      </MenuItem>
-                      {Object.keys(COLLEGE_COURSES).map((c) => (
-                        <MenuItem key={c} value={c} sx={{ fontFamily: 'Poppins, sans-serif', fontSize: '12.5px' }}>
-                          {c}
-                        </MenuItem>
-                      ))}
-                    </Select>
-                  </FormControl>
+                  <Autocomplete
+                    options={SURVEY_COLLEGE_LIST}
+                    value={selectedCollege || null}
+                    onChange={handleCollegeChange}
+                    size="small"
+                    autoHighlight
+                    slotProps={{
+                      paper: {
+                        sx: {
+                          fontFamily: THEME.font.family,
+                          fontSize: '13px',
+                          borderRadius: '10px',
+                          mt: 0.5,
+                        },
+                      },
+                      listbox: {
+                        sx: {
+                          '& .MuiAutocomplete-option': {
+                            fontFamily: THEME.font.family,
+                            fontSize: '13px',
+                          },
+                        },
+                      },
+                    }}
+                    renderInput={(params) => (
+                      <TextField
+                        {...params}
+                        label="College / Unit *"
+                        placeholder="Search or select college"
+                        error={collegeError}
+                        helperText={collegeError ? 'Please select your college.' : ''}
+                        sx={{ ...sidebarAutocompleteFieldSx(collegeError), mb: isStudent ? 1.5 : 0 }}
+                      />
+                    )}
+                  />
 
                   {isStudent && (
-                    <FormControl fullWidth size="small">
-                      <InputLabel sx={{ color: 'rgba(255, 255, 255, 0.75)', fontSize: '13px' }}>Course / Program *</InputLabel>
-                      <Select
-                        label="Course / Program *"
-                        value={selectedCourse}
-                        onChange={(e) => setSelectedCourse(e.target.value)}
-                        disabled={availableCourses.length === 0}
-                        sx={{
-                          color: 'white',
-                          bgcolor: 'rgba(255, 255, 255, 0.06)',
-                          borderRadius: '8px',
-                          fontSize: '12.5px',
-                          fontFamily: 'Poppins, sans-serif',
-                          '.MuiOutlinedInput-notchedOutline': { borderColor: 'rgba(255, 255, 255, 0.25)' },
-                          '&.Mui-focused .MuiOutlinedInput-notchedOutline': { borderColor: '#00bceb' },
-                          '&:hover .MuiOutlinedInput-notchedOutline': { borderColor: 'rgba(255, 255, 255, 0.45)' },
-                          '.MuiSvgIcon-root': { color: '#00bceb' },
-                        }}
-                      >
-                        <MenuItem value="" sx={{ fontFamily: 'Poppins, sans-serif', fontSize: '12.5px' }}>
-                          <em>Select Course</em>
-                        </MenuItem>
-                        {availableCourses.map((crs, i) => (
-                          <MenuItem key={i} value={crs} sx={{ fontFamily: 'Poppins, sans-serif', fontSize: '12.5px' }}>
-                            {crs}
-                          </MenuItem>
-                        ))}
-                      </Select>
-                    </FormControl>
+                    <Autocomplete
+                      options={availableCourses}
+                      value={selectedCourse || null}
+                      onChange={handleCourseChange}
+                      disabled={availableCourses.length === 0}
+                      size="small"
+                      autoHighlight
+                      noOptionsText={selectedCollege ? 'No matching course found' : 'Select a college first'}
+                      slotProps={{
+                        paper: {
+                          sx: {
+                            fontFamily: THEME.font.family,
+                            fontSize: '13px',
+                            borderRadius: '10px',
+                            mt: 0.5,
+                          },
+                        },
+                        listbox: {
+                          sx: {
+                            '& .MuiAutocomplete-option': {
+                              fontFamily: THEME.font.family,
+                              fontSize: '12.5px',
+                            },
+                          },
+                        },
+                      }}
+                      renderInput={(params) => (
+                        <TextField
+                          {...params}
+                          label="Course / Program *"
+                          placeholder={
+                            selectedCollege ? 'Type to search course…' : 'Select a college first'
+                          }
+                          error={courseError}
+                          helperText={courseError ? 'Please select your course.' : ''}
+                          sx={sidebarAutocompleteFieldSx(courseError)}
+                        />
+                      )}
+                    />
                   )}
                 </Box>
               </Collapse>
             </Box>
 
-            {/* right content panel */}
+            {/* Right Workspace: Questions, Feedback & Submit */}
             <Box
+              component="main"
+              ref={contentScrollRef}
               sx={{
                 flex: '1 1 auto',
                 minWidth: 0,
                 width: '100%',
-                bgcolor: '#f8fafc',
-                p: { xs: 2, sm: 3, md: 4 },
-                height: '100%',
-                overflowY: 'auto',
+                bgcolor: THEME.surface.background,
+                p: { xs: 2, sm: 3, md: 3.5 },
+                height: { xs: 'auto', md: '100%' },
+                overflowY: { xs: 'visible', md: 'auto' },
                 display: 'flex',
                 flexDirection: 'column',
+                boxSizing: 'border-box',
               }}
             >
-              <Box sx={{ maxWidth: '1400px', width: '100%', mx: 'auto', display: 'flex', flexDirection: 'column', gap: 2.5 }}>
-
-                {/* header progress banner */}
+              <Box
+                sx={{
+                  maxWidth: viewMode === 'wizard' ? '960px' : '1380px',
+                  width: '100%',
+                  mx: 'auto',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: 2.2,
+                }}
+              >
+                {/* Unified Progress Banner & View Style Toggle */}
                 <Paper
                   elevation={0}
                   sx={{
-                    p: { xs: 2.2, sm: 2.8 },
+                    p: { xs: 2, sm: 2.5 },
                     borderRadius: '16px',
-                    border: '1.5px solid #e2e8f0',
-                    bgcolor: '#ffffff',
-                    maxWidth: viewMode === 'wizard' ? '960px' : '100%',
-                    mx: 'auto',
-                    width: '100%',
-                    boxSizing: 'border-box',
-                    boxShadow: '0 2px 10px rgba(0,0,0,0.02)',
+                    border: `1.5px solid ${THEME.surface.borderLight}`,
+                    bgcolor: THEME.surface.card,
+                    boxShadow: THEME.shadow.card,
                   }}
                 >
-                  <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 1.5 }}>
-                    <Typography
-                      variant="h6"
-                      fontWeight="bold"
-                      sx={{
-                        color: '#0f172a',
-                        fontFamily: 'Poppins, sans-serif',
-                        fontSize: { xs: '16px', sm: '18.5px' },
-                      }}
-                    >
-                      Library Experience Rating ({completedCount}/10 Answered)
-                    </Typography>
-                    <Chip
-                      icon={<CheckIcon sx={{ fontSize: '18px !important' }} />}
-                      label={`${Math.round(progressPercent)}% Complete`}
-                      color={progressPercent === 100 ? 'success' : 'primary'}
-                      size="medium"
-                      sx={{
-                        fontWeight: 700,
-                        fontFamily: 'Poppins, sans-serif',
-                        fontSize: '12.5px',
-                        height: '30px',
-                        px: 0.8,
-                      }}
-                    />
+                  <Box
+                    sx={{
+                      display: 'flex',
+                      flexWrap: 'wrap',
+                      justifyContent: 'space-between',
+                      alignItems: 'center',
+                      gap: 1.5,
+                      mb: 1.5,
+                    }}
+                  >
+                    <Box>
+                      <Typography
+                        component="h2"
+                        sx={{
+                          color: THEME.text.primary,
+                          fontFamily: THEME.font.family,
+                          fontWeight: 700,
+                          fontSize: { xs: '16.5px', sm: '18.5px' },
+                          lineHeight: 1.25,
+                        }}
+                      >
+                        Library Experience Rating
+                      </Typography>
+                      <Typography
+                        sx={{
+                          color: THEME.text.secondary,
+                          fontFamily: THEME.font.family,
+                          fontSize: '12.5px',
+                          fontWeight: 500,
+                          mt: 0.25,
+                        }}
+                      >
+                        Rate each statement from 5 (Very Satisfied) to 1 (Very Dissatisfied), or N/A.
+                      </Typography>
+                    </Box>
+
+                    <Box sx={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 1.2 }}>
+                      <Chip
+                        icon={
+                          <CheckIcon
+                            sx={{
+                              fontSize: '16px !important',
+                              color:
+                                completedCount === SURVEY_QUESTIONS.length
+                                  ? `${THEME.status.success} !important`
+                                  : `${THEME.brand.primary} !important`,
+                            }}
+                          />
+                        }
+                        label={`${completedCount}/10 Answered (${Math.round(progressPercent)}%)`}
+                        size="small"
+                        sx={{
+                          fontFamily: THEME.font.family,
+                          fontWeight: 700,
+                          fontSize: '12px',
+                          height: '32px',
+                          px: 0.6,
+                          bgcolor:
+                            completedCount === SURVEY_QUESTIONS.length
+                              ? THEME.status.successLight
+                              : THEME.brand.blueLight,
+                          color:
+                            completedCount === SURVEY_QUESTIONS.length
+                              ? THEME.status.success
+                              : THEME.brand.primary,
+                          border: '1px solid',
+                          borderColor:
+                            completedCount === SURVEY_QUESTIONS.length
+                              ? THEME.status.successBorder
+                              : THEME.brand.blueBorder,
+                        }}
+                      />
+
+                      <ToggleButtonGroup
+                        value={viewMode}
+                        exclusive
+                        onChange={handleViewModeChange}
+                        aria-label="Survey view layout"
+                        size="small"
+                        sx={{
+                          bgcolor: '#f1f5f9',
+                          p: 0.35,
+                          borderRadius: '10px',
+                          '& .MuiToggleButtonGroup-grouped': {
+                            border: 0,
+                            borderRadius: '8px !important',
+                            textTransform: 'none',
+                            fontFamily: THEME.font.family,
+                            fontWeight: 600,
+                            fontSize: '12.5px',
+                            px: 1.4,
+                            py: 0.55,
+                            color: THEME.text.secondary,
+                            gap: 0.6,
+                            '&.Mui-selected': {
+                              bgcolor: THEME.brand.primary,
+                              color: '#ffffff',
+                              '&:hover': {
+                                bgcolor: THEME.brand.primaryHover,
+                              },
+                            },
+                          },
+                        }}
+                      >
+                        <ToggleButton value="wizard" type="button">
+                          <WizardIcon sx={{ fontSize: 17 }} aria-hidden="true" />
+                          One-by-One
+                        </ToggleButton>
+                        <ToggleButton value="grid" type="button">
+                          <GridViewIcon sx={{ fontSize: 17 }} aria-hidden="true" />
+                          All Questions
+                        </ToggleButton>
+                      </ToggleButtonGroup>
+                    </Box>
                   </Box>
+
                   <LinearProgress
                     variant="determinate"
                     value={progressPercent}
+                    aria-label="Survey completion progress"
                     sx={{
-                      height: 10,
-                      borderRadius: 5,
+                      height: 8,
+                      borderRadius: 4,
                       bgcolor: '#e2e8f0',
                       '& .MuiLinearProgress-bar': {
-                        borderRadius: 5,
-                        bgcolor: progressPercent === 100 ? '#43a047' : '#00bceb',
+                        borderRadius: 4,
+                        bgcolor:
+                          progressPercent === 100 ? THEME.status.success : THEME.brand.primary,
+                        transition: 'transform 0.3s ease',
                       },
                     }}
                   />
                 </Paper>
 
-                {/* view mode controls bar */}
-                <Box
-                  sx={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'space-between',
-                    flexWrap: 'wrap',
-                    gap: 1.5,
-                    pb: 0.2,
-                    maxWidth: viewMode === 'wizard' ? '960px' : '100%',
-                    mx: 'auto',
-                    width: '100%',
-                    boxSizing: 'border-box',
-                  }}
-                >
-                  <Typography variant="body2" sx={{ fontFamily: 'Poppins, sans-serif', color: '#64748b', fontWeight: 600, fontSize: '13.5px' }}>
-                    Select Rating View Style:
-                  </Typography>
-
-                  <Box sx={{ display: 'flex', gap: 1.2 }}>
-                    <Chip
-                      icon={<WizardIcon sx={{ fontSize: '20px !important' }} />}
-                      label="Single Question Focus"
-                      clickable
-                      onClick={() => setViewMode('wizard')}
-                      sx={{
-                        fontFamily: 'Poppins, sans-serif',
-                        fontWeight: 600,
-                        fontSize: '13px',
-                        height: '36px',
-                        px: 1,
-                        bgcolor: viewMode === 'wizard' ? '#1b0892' : '#ffffff',
-                        color: viewMode === 'wizard' ? '#ffffff' : '#475569',
-                        border: '1.5px solid #cbd5e1',
-                        '&:hover': { bgcolor: viewMode === 'wizard' ? '#120569' : '#f1f5f9' },
-                      }}
-                    />
-                    <Chip
-                      icon={<SpeedIcon sx={{ fontSize: '20px !important' }} />}
-                      label="Cisco CSAT Style"
-                      clickable
-                      onClick={() => setViewMode('cisco')}
-                      sx={{
-                        fontFamily: 'Poppins, sans-serif',
-                        fontWeight: 600,
-                        fontSize: '13px',
-                        height: '36px',
-                        px: 1,
-                        bgcolor: viewMode === 'cisco' ? '#00bceb' : '#ffffff',
-                        color: viewMode === 'cisco' ? '#ffffff' : '#475569',
-                        border: '1.5px solid #cbd5e1',
-                        '&:hover': { bgcolor: viewMode === 'cisco' ? '#0096c7' : '#f1f5f9' },
-                      }}
-                    />
-                  </Box>
-                </Box>
-
-                {/* cisco csat style renderer */}
-                {viewMode === 'cisco' && (
+                {/* All-Questions Grid View */}
+                {viewMode === 'grid' && (
                   <Box
                     sx={{
                       display: 'grid',
-                      gridTemplateColumns: { xs: '1fr', lg: '1fr 1fr' },
-                      gap: 2.5,
+                      gridTemplateColumns: { xs: '1fr', lg: 'repeat(2, minmax(0, 1fr))' },
+                      gap: 2,
                       width: '100%',
                     }}
                   >
-                    {surveyQuestions.map((qText, idx) => (
-                      <CiscoQuestionItem
+                    {SURVEY_QUESTIONS.map((qText, idx) => (
+                      <GridQuestionCard
                         key={idx}
                         qIdx={idx}
                         question={qText}
                         selectedId={responses[idx]}
-                        onSelect={handleRatingSelect}
+                        hasError={showValidation && responses[idx] === null}
+                        onSelect={handleGridRatingSelect}
+                        cardRef={(el) => {
+                          questionCardRefs.current[idx] = el;
+                        }}
                       />
                     ))}
                   </Box>
                 )}
 
-                {/* single question wizard renderer */}
+                {/* One-by-One Wizard View */}
                 {viewMode === 'wizard' && (
                   <Paper
                     elevation={0}
                     sx={{
-                      p: { xs: 2.5, sm: 3.5 },
+                      p: { xs: 2.2, sm: 3.2 },
                       borderRadius: '16px',
-                      bgcolor: '#ffffff',
-                      border: '1.5px solid #e2e8f0',
-                      boxShadow: '0 2px 10px rgba(0,0,0,0.02)',
+                      bgcolor: THEME.surface.card,
+                      border: `1.5px solid ${THEME.surface.borderLight}`,
+                      boxShadow: THEME.shadow.card,
                       display: 'flex',
                       flexDirection: 'column',
                       justifyContent: 'space-between',
-                      minHeight: { xs: '420px', sm: '385px' },
-                      gap: 2,
-                      overflow: 'hidden',
-                      maxWidth: '960px',
-                      mx: 'auto',
-                      width: '100%',
+                      gap: 2.2,
                       boxSizing: 'border-box',
                     }}
                   >
-                    {/* wizard header bar */}
-                    <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', pb: 1.2, borderBottom: '1px solid #f1f5f9' }}>
-                      <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5 }}>
+                    {/* Wizard Card Header */}
+                    <Box
+                      sx={{
+                        display: 'flex',
+                        flexWrap: 'wrap',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        gap: 1.2,
+                        pb: 1.4,
+                        borderBottom: `1px solid ${THEME.surface.borderLight}`,
+                      }}
+                    >
+                      <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.2 }}>
                         <Chip
-                          label={`Question ${wizardIndex + 1} of 10`}
-                          size="medium"
-                          color="primary"
-                          sx={{ fontWeight: 700, fontFamily: 'Poppins, sans-serif', bgcolor: '#1b0892', fontSize: '13px', height: '30px' }}
+                          label={`Question ${wizardIndex + 1} of ${SURVEY_QUESTIONS.length}`}
+                          size="small"
+                          sx={{
+                            fontWeight: 700,
+                            fontFamily: THEME.font.family,
+                            bgcolor: THEME.brand.primary,
+                            color: '#ffffff',
+                            fontSize: '12.5px',
+                            height: '28px',
+                            px: 0.4,
+                          }}
                         />
-                        <Typography variant="body2" sx={{ fontFamily: 'Poppins, sans-serif', color: '#64748b', fontSize: '13px', fontWeight: 600 }}>
-                          Single-Question Focus Mode
+                        <Typography
+                          sx={{
+                            display: { xs: 'none', md: 'inline' },
+                            fontFamily: THEME.font.family,
+                            color: THEME.text.muted,
+                            fontSize: '12px',
+                            fontWeight: 500,
+                          }}
+                        >
+                          Tip: Press keys 5–1 (or 0 for N/A) to rate, ← → to navigate
                         </Typography>
                       </Box>
 
-                      {/* animated feedback badge */}
-                      <Box sx={{ display: 'flex', alignItems: 'center' }}>
-                        {isAdvancing ? (
+                      <Box role="status" aria-live="polite" sx={{ minHeight: '28px', display: 'flex', alignItems: 'center' }}>
+                        {statusNote && (
                           <Chip
-                            icon={<CheckIcon sx={{ fontSize: '17px !important', color: '#ffffff !important' }} />}
-                            label="Saved! Moving to Next Question..."
+                            icon={<CheckIcon sx={{ fontSize: '16px !important', color: '#ffffff !important' }} />}
+                            label={statusNote}
                             size="small"
                             sx={{
-                              fontFamily: 'Poppins, sans-serif',
+                              fontFamily: THEME.font.family,
                               fontWeight: 700,
-                              fontSize: '14px',
-                              bgcolor: '#16a34a',
+                              fontSize: '12px',
+                              bgcolor: THEME.status.success,
                               color: '#ffffff',
-                              animation: 'pulseBadge 1s ease-in-out infinite alternate',
-                              '@keyframes pulseBadge': {
-                                '0%': { transform: 'scale(0.96)', opacity: 0.85 },
-                                '100%': { transform: 'scale(1.03)', opacity: 1 },
-                              },
+                              height: '28px',
                             }}
                           />
-                        ) : (
-                          <Typography variant="caption" sx={{ fontFamily: 'Poppins, sans-serif', color: '#64748b', fontWeight: 600, fontSize: '12.5px' }}>
-                            {completedCount}/10 Answered
-                          </Typography>
                         )}
                       </Box>
                     </Box>
 
-                    {/* mini step progress bar */}
-                    <LinearProgress
-                      variant="determinate"
-                      value={((wizardIndex + 1) / 10) * 100}
-                      sx={{
-                        height: 7,
-                        borderRadius: 4,
-                        bgcolor: '#e2e8f0',
-                        '& .MuiLinearProgress-bar': {
-                          borderRadius: 4,
-                          bgcolor: '#0066ff',
-                          transition: 'transform 0.4s ease-out',
-                        },
-                      }}
+                    {/* Active Question */}
+                    <WizardQuestionCard
+                      key={wizardIndex}
+                      qIdx={wizardIndex}
+                      question={SURVEY_QUESTIONS[wizardIndex]}
+                      selectedId={responses[wizardIndex]}
+                      onSelect={handleWizardRatingSelect}
                     />
 
-                    {/* question card container */}
+                    {/* Wizard Navigation & Accessible Numbered Step Pills */}
                     <Box
-                      key={wizardIndex}
                       sx={{
-                        width: '100%',
                         display: 'flex',
-                        flexDirection: 'column',
+                        flexWrap: 'wrap',
+                        gap: 1.5,
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        pt: 1.2,
+                        borderTop: `1px solid ${THEME.surface.borderLight}`,
                       }}
                     >
-                      <WizardQuestionItem
-                        qIdx={wizardIndex}
-                        question={surveyQuestions[wizardIndex]}
-                        selectedId={responses[wizardIndex]}
-                        onSelect={handleWizardSelect}
-                        isAdvancing={isAdvancing}
-                        justSelectedId={justSelectedId}
-                      />
-                    </Box>
-
-                    {/* wizard navigation footer */}
-                    <Box sx={{ display: 'flex', gap: 2, alignItems: 'center', justifyContent: 'space-between', mt: 0.5 }}>
                       <Button
-                        size="large"
+                        type="button"
+                        size="medium"
                         disabled={wizardIndex === 0}
                         onClick={() => changeWizardIndex(wizardIndex - 1)}
                         startIcon={<BackIcon />}
                         sx={{
                           textTransform: 'none',
-                          fontFamily: 'Poppins, sans-serif',
+                          fontFamily: THEME.font.family,
                           fontWeight: 700,
-                          fontSize: '14px',
-                          py: 0.8,
-                          px: 2,
-                          color: '#334155',
+                          fontSize: '13.5px',
+                          px: 1.8,
+                          color: THEME.text.primary,
                           borderRadius: '10px',
-                          transition: 'background-color 0.15s ease, color 0.15s ease',
-                          '&:hover': { bgcolor: '#f1f5f9', color: '#0f172a' },
+                          '&:hover': { bgcolor: '#f1f5f9' },
                           '&.Mui-disabled': { color: '#cbd5e1' },
                         }}
                       >
                         Previous
                       </Button>
 
-                      <Box sx={{ display: 'flex', gap: 1, alignItems: 'center' }}>
-                        {surveyQuestions.map((_, idx) => {
+                      <Box
+                        component="nav"
+                        aria-label="Survey questions"
+                        sx={{
+                          display: 'flex',
+                          flexWrap: 'wrap',
+                          justifyContent: 'center',
+                          gap: 0.75,
+                        }}
+                      >
+                        {SURVEY_QUESTIONS.map((_, idx) => {
                           const isCurrent = idx === wizardIndex;
                           const isAnswered = responses[idx] !== null;
+                          const isMissing = showValidation && !isAnswered;
 
                           return (
                             <Box
                               key={idx}
+                              component="button"
+                              type="button"
                               onClick={() => changeWizardIndex(idx)}
+                              aria-current={isCurrent ? 'step' : undefined}
+                              aria-label={`Question ${idx + 1}${isAnswered ? ', answered' : ', not answered'}`}
                               sx={{
-                                width: isCurrent ? 30 : 12,
-                                height: isCurrent ? 11 : 9,
-                                borderRadius: '6px',
-                                bgcolor: isCurrent ? '#0066ff' : isAnswered ? '#43a047' : '#cbd5e1',
+                                minWidth: 32,
+                                minHeight: 32,
+                                px: 0.6,
+                                borderRadius: '8px',
+                                fontFamily: THEME.font.family,
+                                fontSize: '12px',
+                                fontWeight: 700,
                                 cursor: 'pointer',
-                                boxShadow: isCurrent ? '0 0 10px rgba(0, 102, 255, 0.45)' : 'none',
-                                transition: 'background-color 0.2s ease, width 0.2s ease',
+                                display: 'inline-flex',
+                                alignItems: 'center',
+                                justifyContent: 'center',
+                                border: '1.5px solid',
+                                bgcolor: isCurrent
+                                  ? THEME.brand.primary
+                                  : isAnswered
+                                    ? THEME.status.successLight
+                                    : isMissing
+                                      ? THEME.status.errorLight
+                                      : '#f8fafc',
+                                color: isCurrent
+                                  ? '#ffffff'
+                                  : isAnswered
+                                    ? THEME.status.success
+                                    : isMissing
+                                      ? THEME.status.errorText
+                                      : THEME.text.secondary,
+                                borderColor: isCurrent
+                                  ? THEME.brand.accent
+                                  : isAnswered
+                                    ? THEME.status.successBorder
+                                    : isMissing
+                                      ? THEME.status.error
+                                      : '#cbd5e1',
+                                boxShadow: isCurrent ? '0 2px 8px rgba(22, 50, 79, 0.25)' : 'none',
+                                transition: 'background-color 0.15s ease, border-color 0.15s ease',
                                 '&:hover': {
-                                  bgcolor: isCurrent ? '#0052cc' : isAnswered ? '#2e7d32' : '#94a3b8',
+                                  bgcolor: isCurrent
+                                    ? THEME.brand.primaryHover
+                                    : isAnswered
+                                      ? '#dcfce7'
+                                      : '#e2e8f0',
+                                },
+                                '&:focus-visible': {
+                                  outline: `2.5px solid ${THEME.brand.accent}`,
+                                  outlineOffset: '2px',
                                 },
                               }}
-                            />
+                            >
+                              {idx + 1}
+                            </Box>
                           );
                         })}
                       </Box>
 
                       <Button
-                        size="large"
-                        disabled={wizardIndex === 9}
+                        type="button"
+                        size="medium"
+                        disabled={wizardIndex === SURVEY_QUESTIONS.length - 1}
                         onClick={() => changeWizardIndex(wizardIndex + 1)}
                         endIcon={<NextIcon />}
                         sx={{
                           textTransform: 'none',
-                          fontFamily: 'Poppins, sans-serif',
+                          fontFamily: THEME.font.family,
                           fontWeight: 700,
-                          fontSize: '14px',
-                          py: 0.8,
-                          px: 2,
-                          color: '#0066ff',
+                          fontSize: '13.5px',
+                          px: 1.8,
+                          color: THEME.brand.primary,
                           borderRadius: '10px',
-                          transition: 'background-color 0.15s ease, color 0.15s ease',
-                          '&:hover': { bgcolor: '#eff6ff', color: '#0052cc' },
+                          '&:hover': { bgcolor: THEME.brand.blueLight },
                           '&.Mui-disabled': { color: '#cbd5e1' },
                         }}
                       >
@@ -1226,112 +1768,326 @@ const SatisfactionSurvey = () => {
                   </Paper>
                 )}
 
-                {/* feedback message box */}
+                {/* Optional Feedback Comment Card */}
                 <Paper
                   elevation={0}
                   sx={{
-                    p: { xs: 2.5, sm: 3.2 },
+                    p: { xs: 2.2, sm: 2.8 },
                     borderRadius: '16px',
-                    border: '1.5px solid #e2e8f0',
-                    bgcolor: '#ffffff',
-                    maxWidth: viewMode === 'wizard' ? '960px' : '100%',
-                    mx: 'auto',
-                    width: '100%',
-                    boxSizing: 'border-box',
-                    boxShadow: '0 2px 10px rgba(0,0,0,0.02)',
+                    border: `1.5px solid ${THEME.surface.borderLight}`,
+                    bgcolor: THEME.surface.card,
+                    boxShadow: THEME.shadow.card,
                   }}
                 >
-                  <Typography fontWeight="bold" fontFamily="Poppins, sans-serif" fontSize="15px" mb={1.2} color="#0f172a">
-                    We'd love to hear your thoughts! (Optional)
+                  <Box
+                    sx={{
+                      display: 'flex',
+                      justifyContent: 'space-between',
+                      alignItems: 'baseline',
+                      flexWrap: 'wrap',
+                      gap: 1,
+                      mb: 0.5,
+                    }}
+                  >
+                    <Typography
+                      component="label"
+                      htmlFor="survey-feedback-message"
+                      sx={{
+                        fontFamily: THEME.font.family,
+                        fontWeight: 700,
+                        fontSize: '15px',
+                        color: THEME.text.primary,
+                        cursor: 'pointer',
+                      }}
+                    >
+                      Additional Comments or Suggestions
+                    </Typography>
+                    <Typography
+                      component="span"
+                      sx={{
+                        fontFamily: THEME.font.family,
+                        fontSize: '11.5px',
+                        fontWeight: 600,
+                        color:
+                          message.length >= MAX_FEEDBACK_LENGTH
+                            ? THEME.status.warningText
+                            : THEME.text.muted,
+                      }}
+                    >
+                      {message.length} / {MAX_FEEDBACK_LENGTH}
+                    </Typography>
+                  </Box>
+
+                  <Typography
+                    id="survey-feedback-hint"
+                    sx={{
+                      fontFamily: THEME.font.family,
+                      fontSize: '12.5px',
+                      color: THEME.text.secondary,
+                      mb: 1.4,
+                      lineHeight: 1.45,
+                    }}
+                  >
+                    Feel free to mention specific areas such as facilities (Wi-Fi, seating, aircon, restrooms), librarian & staff assistance, or books & digital resources.
                   </Typography>
+
                   <TextField
+                    id="survey-feedback-message"
                     fullWidth
                     multiline
-                    rows={3}
-                    placeholder="Let us know your thoughts, suggestions, or anything else you'd like to share..."
+                    minRows={3}
+                    maxRows={6}
+                    placeholder="Share what worked well or what we can improve..."
                     variant="outlined"
-                    size="medium"
                     value={message}
-                    onChange={(e) => setMessage(e.target.value)}
-                    inputProps={{ style: { fontFamily: 'Poppins, sans-serif', fontSize: '14px', lineHeight: 1.5 } }}
+                    onChange={(e) => setMessage(e.target.value.slice(0, MAX_FEEDBACK_LENGTH))}
+                    slotProps={{
+                      htmlInput: {
+                        maxLength: MAX_FEEDBACK_LENGTH,
+                        'aria-describedby': 'survey-feedback-hint',
+                        style: {
+                          fontFamily: THEME.font.family,
+                          fontSize: '14px',
+                          lineHeight: 1.55,
+                        },
+                      },
+                    }}
+                    sx={{
+                      '& .MuiOutlinedInput-root': {
+                        borderRadius: '12px',
+                        fontFamily: THEME.font.family,
+                        '& fieldset': { borderColor: THEME.surface.borderLight },
+                        '&:hover fieldset': { borderColor: THEME.brand.primary },
+                        '&.Mui-focused fieldset': {
+                          borderColor: THEME.brand.primary,
+                          borderWidth: '1.5px',
+                        },
+                      },
+                    }}
                   />
                 </Paper>
 
-                {/* submit survey button section */}
+                {/* Submit Card */}
                 <Paper
                   elevation={0}
                   sx={{
-                    p: { xs: 3, sm: 3.5 },
+                    p: { xs: 2.5, sm: 3 },
                     borderRadius: '16px',
-                    border: '1.5px solid #e2e8f0',
-                    bgcolor: '#ffffff',
+                    border: `1.5px solid ${THEME.surface.borderLight}`,
+                    bgcolor: THEME.surface.card,
+                    boxShadow: THEME.shadow.card,
                     display: 'flex',
                     flexDirection: 'column',
                     alignItems: 'center',
-                    mb: 4,
-                    maxWidth: viewMode === 'wizard' ? '960px' : '100%',
-                    mx: 'auto',
-                    width: '100%',
-                    boxSizing: 'border-box',
-                    boxShadow: '0 2px 10px rgba(0,0,0,0.02)',
+                    gap: 1.6,
+                    mb: 3,
                   }}
                 >
-                  <Button
-                    variant="contained"
-                    size="large"
-                    onClick={handleSubmit}
-                    startIcon={<SendIcon sx={{ fontSize: '22px !important' }} />}
-                    sx={{
-                      py: 1.6,
-                      px: 7,
-                      borderRadius: '35px',
-                      backgroundColor: '#1b0892',
-                      color: '#ffffff',
-                      fontWeight: 800,
-                      fontSize: '16px',
-                      fontFamily: 'Poppins, sans-serif',
-                      letterSpacing: '0.8px',
-                      boxShadow: '0 6px 18px rgba(27, 8, 146, 0.35)',
-                      transition: 'all 0.22s ease',
-                      '&:hover': {
-                        backgroundColor: '#120569',
-                        transform: 'translateY(-2px)',
-                        boxShadow: '0 8px 24px rgba(27, 8, 146, 0.45)',
-                      },
-                    }}
-                  >
-                    SUBMIT SURVEY
-                  </Button>
-
                   {submitError && (
-                    <Typography color="error" sx={{ mt: 2, fontWeight: 700, fontFamily: 'Poppins, sans-serif', fontSize: '13.5px' }}>
+                    <Alert
+                      ref={errorAlertRef}
+                      tabIndex={-1}
+                      severity="error"
+                      onClose={() => setSubmitError('')}
+                      sx={{
+                        width: '100%',
+                        borderRadius: '12px',
+                        fontFamily: THEME.font.family,
+                        fontSize: '13.5px',
+                        fontWeight: 600,
+                        '&:focus': {
+                          outline: `2px solid ${THEME.status.error}`,
+                          outlineOffset: '2px',
+                        },
+                      }}
+                    >
                       {submitError}
-                    </Typography>
+                    </Alert>
                   )}
 
-                  <Typography variant="caption" sx={{ mt: 1.5, color: '#64748b', fontFamily: 'Poppins, sans-serif', fontSize: '12.5px' }}>
-                    *Please select a rating for all 10 questions and fill in your clientele info before submitting.
+                  <Box
+                    sx={{
+                      display: 'flex',
+                      flexWrap: 'wrap',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      gap: 1.5,
+                    }}
+                  >
+                    <Button
+                      type="submit"
+                      variant="contained"
+                      size="large"
+                      disabled={isSubmitting}
+                      startIcon={
+                        isSubmitting ? (
+                          <CircularProgress size={18} color="inherit" />
+                        ) : (
+                          <SendIcon sx={{ fontSize: '20px !important' }} />
+                        )
+                      }
+                      sx={{
+                        py: 1.45,
+                        px: 5.5,
+                        borderRadius: '32px',
+                        backgroundColor: THEME.brand.primary,
+                        color: '#ffffff',
+                        fontWeight: 700,
+                        fontSize: '15px',
+                        fontFamily: THEME.font.family,
+                        letterSpacing: '0.5px',
+                        textTransform: 'none',
+                        boxShadow: '0 6px 18px rgba(22, 50, 79, 0.25)',
+                        transition: 'background-color 0.2s ease, transform 0.2s ease, box-shadow 0.2s ease',
+                        '&:hover': {
+                          backgroundColor: THEME.brand.primaryHover,
+                          transform: 'translateY(-1px)',
+                          boxShadow: '0 8px 22px rgba(22, 50, 79, 0.34)',
+                        },
+                        '&.Mui-disabled': {
+                          backgroundColor: '#94a3b8',
+                          color: '#ffffff',
+                        },
+                      }}
+                    >
+                      {isSubmitting ? 'Submitting Survey…' : 'Submit Survey'}
+                    </Button>
+
+                    {hasUnsavedInput && !isSubmitting && (
+                      <Button
+                        type="button"
+                        variant="outlined"
+                        size="large"
+                        onClick={resetSurveyForm}
+                        startIcon={<ResetIcon />}
+                        sx={{
+                          py: 1.35,
+                          px: 2.5,
+                          borderRadius: '32px',
+                          borderColor: THEME.surface.border,
+                          color: THEME.text.secondary,
+                          fontFamily: THEME.font.family,
+                          fontWeight: 600,
+                          fontSize: '13.5px',
+                          textTransform: 'none',
+                          '&:hover': {
+                            borderColor: THEME.brand.primary,
+                            color: THEME.brand.primary,
+                            bgcolor: '#f8fafc',
+                          },
+                        }}
+                      >
+                        Clear Form
+                      </Button>
+                    )}
+                  </Box>
+
+                  <Typography
+                    variant="caption"
+                    sx={{
+                      color: THEME.text.secondary,
+                      fontFamily: THEME.font.family,
+                      fontSize: '12px',
+                      textAlign: 'center',
+                    }}
+                  >
+                    Please select your clientele profile and rate all 10 questions before submitting.
                   </Typography>
                 </Paper>
-
               </Box>
             </Box>
           </Box>
 
-          <Snackbar
-            open={showSuccessSnackbar}
-            autoHideDuration={2000}
-            onClose={() => setShowSuccessSnackbar(false)}
-            anchorOrigin={{ vertical: 'top', horizontal: 'center' }}
+          {/* Post-Submission Kiosk Confirmation Dialog */}
+          <Dialog
+            open={confirmationOpen}
+            onClose={() => setConfirmationOpen(false)}
+            aria-labelledby="survey-confirmation-title"
+            slotProps={{
+              paper: {
+                sx: {
+                  borderRadius: '18px',
+                  p: 1,
+                  maxWidth: '420px',
+                  width: '100%',
+                  textAlign: 'center',
+                },
+              },
+            }}
           >
-            <Alert
-              onClose={() => setShowSuccessSnackbar(false)}
-              severity="success"
-              sx={{ width: '100%', fontSize: '1.1rem', padding: '16px 24px', minWidth: '300px', fontFamily: 'Poppins, sans-serif' }}
-            >
-              Survey submitted successfully!
-            </Alert>
-          </Snackbar>
+            <DialogContent sx={{ pt: 3.5, pb: 2 }}>
+              <Box
+                aria-hidden="true"
+                sx={{
+                  width: 64,
+                  height: 64,
+                  borderRadius: '50%',
+                  bgcolor: THEME.status.successLight,
+                  border: `2px solid ${THEME.status.successBorder}`,
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  mx: 'auto',
+                  mb: 2,
+                }}
+              >
+                <CheckIcon sx={{ fontSize: 38, color: THEME.status.success }} />
+              </Box>
+              <Typography
+                id="survey-confirmation-title"
+                component="h2"
+                sx={{
+                  fontFamily: THEME.font.family,
+                  fontWeight: 800,
+                  fontSize: '20px',
+                  color: THEME.text.primary,
+                  mb: 0.8,
+                }}
+              >
+                Thank you for your feedback!
+              </Typography>
+              <Typography
+                sx={{
+                  fontFamily: THEME.font.family,
+                  fontSize: '13.5px',
+                  color: THEME.text.secondary,
+                  lineHeight: 1.55,
+                  mb: 1.5,
+                }}
+              >
+                Your satisfaction survey has been recorded to help improve Henry Luce III Library services.
+              </Typography>
+              <Typography
+                sx={{
+                  fontFamily: THEME.font.family,
+                  fontSize: '12px',
+                  color: THEME.text.muted,
+                  fontWeight: 500,
+                }}
+              >
+                Ready for the next patron in {resetCountdown}s…
+              </Typography>
+            </DialogContent>
+            <DialogActions sx={{ justifyContent: 'center', pb: 2.5 }}>
+              <Button
+                type="button"
+                variant="contained"
+                onClick={() => setConfirmationOpen(false)}
+                sx={{
+                  borderRadius: '28px',
+                  px: 3.5,
+                  py: 1,
+                  bgcolor: THEME.brand.primary,
+                  fontFamily: THEME.font.family,
+                  fontWeight: 700,
+                  textTransform: 'none',
+                  '&:hover': { bgcolor: THEME.brand.primaryHover },
+                }}
+              >
+                Start New Survey
+              </Button>
+            </DialogActions>
+          </Dialog>
         </Box>
       )}
     </Header>
