@@ -188,7 +188,7 @@ export const CONTROLLED_LEXICON = {
       'hours', 'operating hours', 'open hours', 'schedule', 'extended hours', 'closing time',
       'opening time', 'finals week', 'finals'
     ],
-    'Equipments': [
+    'Equipment': [
       'equipment', 'equipments', 'scanner', 'scanners', 'barcode scanner', 'barcode',
       'computer', 'computers', 'desktop', 'computer lab', 'mouse',
       'keyboard', 'monitor', 'screen', 'printer', 'printing', 'printer machine',
@@ -196,7 +196,7 @@ export const CONTROLLED_LEXICON = {
     ]
   },
   Staff: {
-    'Librarians & Staffs': [
+    'Librarians & Staff': [
       'librarian', 'librarians', 'staff', 'staffs', 'library staff', 'assistant', 'assistants',
       'student assistant', 'student assistants', 'desk staff', 'counter staff', 'personnel',
       'circulation counter', 'reference counter', 'staff in charge', 'front desk'
@@ -246,8 +246,8 @@ export const RECOMMENDATIONS = {
     high: 'Facilities feedback is predominantly negative; prioritize an infrastructure audit and budget request for repairs/upgrades this term.',
   },
   Staff: {
-    moderate: 'Some patrons report friction with staff interactions, a refresher on frontline service standards may help.',
-    high: 'Staff-related complaints are high, recommend a service-quality review with librarians and staffs.',
+    moderate: 'Some patrons report friction with staff interactions; a refresher on frontline service standards may help.',
+    high: 'Staff-related complaints are high; recommend a service-quality review with librarians and staff.',
   },
   Collection: {
     moderate: 'Patrons are flagging gaps in available materials; review acquisition requests for undersupplied subject areas.',
@@ -326,11 +326,11 @@ export const LEXICON_TOPIC_ACTIONS = {
     action: 'Evaluate patron demand for extended evening and weekend hours during midterm and final examination weeks.',
     defaultSeverity: 'MODERATE',
   },
-  'Equipments': {
+  'Equipment': {
     action: 'Service library computers, barcode scanners, and printer machines to ensure smooth technical operations.',
     defaultSeverity: 'MODERATE',
   },
-  'Librarians & Staffs': {
+  'Librarians & Staff': {
     action: 'Conduct refresher workshops for librarians and desk staff to reinforce courteous, prompt patron assistance.',
     defaultSeverity: 'MODERATE',
   },
@@ -359,3 +359,17 @@ export const LEXICON_TOPIC_ACTIONS = {
     defaultSeverity: 'MODERATE',
   },
 };
+
+// survey question labels matching SatisfactionSurvey.js
+export const SURVEY_QUESTION_LABELS = [
+  "Efficiency of library service delivery",
+  "Clarity & usefulness of guidelines and user manual",
+  "Professionalism & helpfulness of librarians and staff",
+  "Effectiveness of communication on library updates",
+  "Comfort & accessibility of physical environment",
+  "Availability of resources & academic materials",
+  "Timeliness & reliability of library services",
+  "Ease of navigating physical & digital resources",
+  "Overall organization & management of services",
+  "General satisfaction with library experience",
+];
