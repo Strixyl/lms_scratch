@@ -1,26 +1,42 @@
 # See https://help.github.com/articles/ignoring-files/ for more about ignoring files.
 
-# dependencies
-/node_modules
-/.pnp
+# Dependencies (root and backend)
+node_modules/
+.pnp
 .pnp.js
 
-# testing
-/coverage
+# Testing & production builds (root and backend)
+coverage/
+build/
 
-# production
-/build
-
-#database
+# Environment variables & secrets
+.env
+.env.*
+!.env.example
 firebase.js
+src/firebase.js
+*.pem
+*.key
+*credentials*.json
+*serviceAccount*.json
 
-# misc
+# Patron / student uploaded ID photos (PII privacy)
+backend/photos/*
+!backend/photos/.gitkeep
+
+# Python & ML bytecode / virtual environments
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+env/
+.pytest_cache/
+
+# OS, editor & log artifacts
 .DS_Store
-.env.local
-.env.development.local
-.env.test.local
-.env.production.local
-
+Thumbs.db
 npm-debug.log*
 yarn-debug.log*
 yarn-error.log*
+*.log
