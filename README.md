@@ -111,20 +111,20 @@ As **Bachelor of Science in Computer Science (BSCS)** researchers, our primary f
 
 ```text
 ┌──────────────────────────────────────────────────────────┐
-│               React 19 Frontend Client                   │
+│         React 19 Frontend Client (Local & LAN)           │
 │         (MUI v7, Recharts, DataGrid, WordCloud)          │
-│                        Port 3000                         │
+│     Port 3000 · Dynamic Host via src/constants/apiConfig │
 └────────────────────────────┬─────────────────────────────┘
-                             │ HTTP / REST
+                             │ HTTP / REST (http://<host-ip>:5000)
                              ▼
 ┌──────────────────────────────────────────────────────────┐
 │           Node.js / Express Backend Gateway              │
-│                   (backend/index.js)                     │
+│             (backend/index.js · 0.0.0.0:5000)            │
 │                        Port 5000                         │
 └──────────────┬───────────────────────────┬───────────────┘
-               │ HTTP (/analyze,           │ msnodesqlv8
-               │ /categorize,              │ ODBC Driver 18
-               │ /api/debug/explain-scores)│
+               │ HTTP (127.0.0.1:5001:     │ msnodesqlv8
+               │ /analyze, /categorize,    │ ODBC Driver 18
+               │ /api/debug/explain-scores)│ (Local SQL Server)
                ▼                           ▼
 ┌───────────────────────────────────┐ ┌───────────────────────────────────┐
 │  Python Flask NLP Microservice    │ │  Microsoft SQL Server Express     │
@@ -276,6 +276,9 @@ git checkout preoral_updates
    ```env
    BROWSER=none
    FAST_REFRESH=true
+   # Optional: override automatic window.location.hostname detection in src/constants/apiConfig.js
+   # REACT_APP_API_URL=http://172.31.3.120:5000
+   # REACT_APP_NLP_URL=http://172.31.3.120:5001
    ```
 4. **Ensure Photo Storage Directory Exists:**  
    Confirm `backend/photos/` exists (used by Multer for patron ID uploads):
@@ -373,6 +376,31 @@ Open **`http://localhost:3000`** in your browser.
 
 ---
 
+### Multi-PC LAN / Wi-Fi Access & Centralized Database Reading
+
+Multiple client PCs on the same LAN or Wi-Fi network can read and write to the host/server PC's live SQL Server database **without** installing SQL Server, `.bak` backups, Node.js, or Python locally.
+
+#### How It Works
+* **Dynamic API Resolution (`src/constants/apiConfig.js`):** All active frontend pages (`Login`, `LoginDashboard`, `LoginData`, `BookCatalogue`, `CardAndPacket`, `SatisfactionSurvey`, `SatisfactionSurveyData`, `SentimentDashboard`, and `ModelExplainer`) import `API_BASE_URL` instead of hardcoding `http://localhost:5000`. By default, `API_BASE_URL` resolves to `http://${window.location.hostname}:5000` (with optional `REACT_APP_API_URL` override).
+  * On the server PC (`http://localhost:3000`), requests go to `http://localhost:5000`.
+  * On any client PC (`http://<SERVER-IP>:3000`), requests automatically route to `http://<SERVER-IP>:5000`.
+* **Single Backend Gateway (`backend/index.js`):** Express binds to `0.0.0.0:5000` to accept LAN/Wi-Fi requests, then queries the host PC's local SQL Server instance (`hllSystem`) and proxies NLP calls internally to `http://localhost:5001`. SQL Server and Flask remain private on the host PC.
+* **Model Explainer Routing (`ModelExplainer.js`):** Calls `${API_BASE_URL}/api/debug/explain-scores` (Express gateway on port `5000`) first before falling back to `${NLP_BASE_URL}` (port `5001`), so remote client PCs do not require direct firewall access to port `5001`.
+* **Independent Client Sessions:** Each browser maintains its own isolated form state, allowing multiple patrons/staff to submit satisfaction surveys or look up records concurrently into the same live SQL Server database.
+* *(Note: Frozen Supplies & Equipment modules retain their baseline `localhost:5000` config until unlocked during OJT.)*
+
+#### Host PC Network Setup (One-Time)
+1. Find the server PC's LAN/Wi-Fi IPv4 address via `ipconfig` (e.g., `172.31.3.120` on `cpu.domain` LAN or `192.168.0.x` on Wi-Fi).
+2. Allow inbound TCP ports `3000` and `5000` in Windows Defender Firewall (PowerShell as Administrator):
+   ```powershell
+   New-NetFirewallRule -DisplayName "HLL Frontend 3000" -Direction Inbound -Protocol TCP -LocalPort 3000 -Action Allow
+   New-NetFirewallRule -DisplayName "HLL Backend 5000" -Direction Inbound -Protocol TCP -LocalPort 5000 -Action Allow
+   ```
+3. Keep all 3 services running on the host PC (`sentiment_service.py`, `backend/index.js`, and React `npm start`).
+4. On any client PC on the same network, open **`http://<SERVER-IP>:3000`** *(use `http://`, not `https://`)*.
+
+---
+
 ### Step 7: Reproducing / Retraining the ML Pipeline from Scratch
 
 To rebuild the cleaned dataset and regenerate **`backend/ml/category_model.pkl`** on a fresh machine (always activate `backend\.venv` first):
@@ -409,6 +437,8 @@ After retraining, restart Terminal 1 (`python sentiment_service.py`) so Flask re
 | `npm install` peer dependency error in root | React 19 peer ranges | Run `npm install --legacy-peer-deps` |
 | `npm install` fails on `afinn-165` in `backend/` | Legacy unused local dependency entry | Run `npm install express cors mssql msnodesqlv8 tedious multer axios moment-timezone` |
 | Model Explainer shows `Offline Simulation` badge | Flask service (`:5001`) not started yet | Start `python sentiment_service.py` in Terminal 1 and refresh |
+| Browser shows `ERR_SSL_PROTOCOL_ERROR` on client PC | Browser auto-upgraded URL to `https://` | Explicitly open `http://<SERVER-IP>:3000` (plain HTTP, no `s`) or test in Incognito |
+| UI loads on client PC, but database data fails to load | Port `5000` blocked by firewall or backend stopped | Confirm `node index.js` is running on host PC and allow inbound TCP `5000` in Windows Firewall |
 
 ---
 
@@ -531,7 +561,8 @@ lms_scratch/
     │   ├── Header.js / TopBar.js               # Navigation drawer & university brand top bar
     │   ├── SentimentCharts.js                  # KPI cards, charts, WordCloud/Top List & cards
     │   └── ModelExplainer/                     # 6-module AI Model Explainer Studio
-    ├── constants/                              # Theme tokens, college maps & NLP dictionaries
+    ├── constants/                              # Theme tokens, API host config & NLP dictionaries
+    │   ├── apiConfig.js                        # Dynamic LAN/local API_BASE_URL & NLP_BASE_URL
     │   ├── sentimentConstants.js               # Lexicon, Q1–Q10 labels, recommendations
     │   ├── sentimentUtils.js                   # CSAT math, topic detection & RoBERTa ranking
     │   └── themeTokens.js                      # CPU navy/gold palette & reusable MUI styles
