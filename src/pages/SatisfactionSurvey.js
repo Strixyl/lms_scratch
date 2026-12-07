@@ -35,8 +35,10 @@ import {
   WorkspacePremium as AlumniIcon,
   AccessTime as ClockIcon,
   Check as CheckMarkIcon,
-  RadioButtonUnchecked as UncheckedIcon,
+  ErrorOutline as RequiredIcon,
   RestartAlt as ResetIcon,
+  ArrowBack as ArrowBackIcon,
+  LockOutlined as LockIcon,
 } from '@mui/icons-material';
 import axios from 'axios';
 import { THEME } from '../constants/themeTokens';
@@ -175,11 +177,10 @@ const LiveClockCard = memo(() => {
   return (
     <Box
       sx={{
-        p: 1.3,
-        mb: 2,
+        p: 1.25,
         borderRadius: '12px',
-        bgcolor: 'rgba(255, 255, 255, 0.06)',
-        border: '1px solid rgba(255, 255, 255, 0.14)',
+        bgcolor: 'rgba(255, 255, 255, 0.05)',
+        border: '1px solid rgba(255, 255, 255, 0.12)',
         display: 'flex',
         alignItems: 'center',
         justifyContent: 'space-between',
@@ -629,7 +630,7 @@ const WizardQuestionCard = ({ qIdx, question, selectedId, onSelect }) => {
 const sidebarAutocompleteFieldSx = (hasError) => ({
   '& .MuiInputLabel-root': {
     fontFamily: THEME.font.family,
-    color: hasError ? '#fda4af' : 'rgba(255, 255, 255, 0.78)',
+    color: hasError ? '#fda4af' : 'rgba(255, 255, 255, 0.8)',
     fontSize: '13px',
     fontWeight: 500,
     '&.Mui-focused': {
@@ -644,7 +645,7 @@ const sidebarAutocompleteFieldSx = (hasError) => ({
     fontFamily: THEME.font.family,
     fontSize: '13px',
     color: '#ffffff',
-    bgcolor: 'rgba(255, 255, 255, 0.07)',
+    bgcolor: 'rgba(255, 255, 255, 0.08)',
     borderRadius: '10px',
     '& input': {
       fontFamily: THEME.font.family,
@@ -652,10 +653,10 @@ const sidebarAutocompleteFieldSx = (hasError) => ({
       color: '#ffffff',
     },
     '& fieldset': {
-      borderColor: hasError ? '#fb7185' : 'rgba(255, 255, 255, 0.26)',
+      borderColor: hasError ? '#fb7185' : 'rgba(255, 255, 255, 0.28)',
     },
     '&:hover fieldset': {
-      borderColor: hasError ? '#fda4af' : 'rgba(255, 255, 255, 0.5)',
+      borderColor: hasError ? '#fda4af' : 'rgba(255, 255, 255, 0.55)',
     },
     '&.Mui-focused fieldset': {
       borderColor: hasError ? '#fda4af' : THEME.brand.accent,
@@ -700,6 +701,7 @@ const SatisfactionSurvey = () => {
   const autoAdvanceTimerRef = useRef(null);
   const contentScrollRef = useRef(null);
   const sidebarScrollRef = useRef(null);
+  const affiliationBoxRef = useRef(null);
   const questionCardRefs = useRef([]);
   const errorAlertRef = useRef(null);
 
@@ -729,6 +731,7 @@ const SatisfactionSurvey = () => {
   const collegeError = showValidation && isCollegeRequired && !selectedCollege;
   const courseError = showValidation && isCourseRequired && !selectedCourse;
   const clienteleError = showValidation && !clientele;
+  const profileHasError = clienteleError || collegeError || courseError;
 
   const clearAutoAdvance = useCallback(() => {
     if (autoAdvanceTimerRef.current) {
@@ -806,16 +809,20 @@ const SatisfactionSurvey = () => {
         }, 500);
       }
     } else {
-      setStatusNote('All 10 questions answered!');
+      setStatusNote(
+        isPatronProfileValid
+          ? 'All 10 questions answered! Ready to submit.'
+          : 'All 10 answered! Select your Clientele Profile on the left.'
+      );
       autoAdvanceTimerRef.current = setTimeout(() => {
         setStatusNote('');
-      }, 2200);
+      }, isPatronProfileValid ? 2200 : 4000);
     }
-  }, [clearAutoAdvance, responses]);
+  }, [clearAutoAdvance, responses, isPatronProfileValid]);
 
   // Keyboard shortcuts for fast kiosk/desktop completion in One-by-One mode
   useEffect(() => {
-    if (viewMode !== 'wizard' || confirmationOpen) return undefined;
+    if (viewMode !== 'wizard' || confirmationOpen || !isPatronProfileValid) return undefined;
 
     const handleKeyDown = (e) => {
       if (e.ctrlKey || e.metaKey || e.altKey) return;
@@ -845,7 +852,19 @@ const SatisfactionSurvey = () => {
 
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [viewMode, confirmationOpen, wizardIndex, handleWizardRatingSelect, changeWizardIndex]);
+  }, [viewMode, confirmationOpen, isPatronProfileValid, wizardIndex, handleWizardRatingSelect, changeWizardIndex]);
+
+  const focusClienteleSidebar = useCallback((scrollToAffiliation = false, highlightError = false) => {
+    if (highlightError) {
+      setShowValidation(true);
+    }
+    if (scrollToAffiliation && affiliationBoxRef.current) {
+      affiliationBoxRef.current.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+      return;
+    }
+    sidebarScrollRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
+    sidebarScrollRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }, []);
 
   const handlePatronSelect = (patronId) => {
     setClientele(patronId);
@@ -856,6 +875,11 @@ const SatisfactionSurvey = () => {
       setSelectedCourse('');
     }
     if (submitError) setSubmitError('');
+    if (patronId === 'student' || patronId === 'faculty') {
+      setTimeout(() => {
+        affiliationBoxRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+      }, 280);
+    }
   };
 
   const handleCollegeChange = (_, newCollege) => {
@@ -897,8 +921,8 @@ const SatisfactionSurvey = () => {
     setShowValidation(true);
 
     if (!clientele) {
-      setSubmitError('Please select your Clientele role before submitting.');
-      sidebarScrollRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
+      setSubmitError('Please select your Clientele role on the left before submitting.');
+      focusClienteleSidebar(false);
       requestAnimationFrame(() => errorAlertRef.current?.focus());
       return;
     }
@@ -909,11 +933,13 @@ const SatisfactionSurvey = () => {
           ? 'College'
           : 'Course';
       setSubmitError(`Please select your ${missing} under Academic Affiliation.`);
+      focusClienteleSidebar(true);
       requestAnimationFrame(() => errorAlertRef.current?.focus());
       return;
     }
     if (isFaculty && !selectedCollege) {
       setSubmitError('Please select your College under Academic Affiliation.');
+      focusClienteleSidebar(true);
       requestAnimationFrame(() => errorAlertRef.current?.focus());
       return;
     }
@@ -1004,318 +1030,443 @@ const SatisfactionSurvey = () => {
               fontFamily: THEME.font.family,
             }}
           >
-            {/* Left Sidebar: Clientele Profile Dock */}
+            {/* Left Sidebar: Clientele Profile Dock (Commanding Darker Blue Spotlight) */}
             <Box
               component="aside"
               aria-label="Clientele profile"
               ref={sidebarScrollRef}
               sx={{
-                width: { xs: '100%', md: '345px', lg: '370px' },
-                minWidth: { md: '325px', lg: '355px' },
+                width: { xs: '100%', md: '420px', lg: '475px', xl: '510px' },
+                minWidth: { md: '400px', lg: '450px' },
                 flexShrink: 0,
-                background: 'linear-gradient(180deg, #16324f 0%, #0d2137 100%)', // COLOR CODE FOR HEX SIDEBAR
+                background: 'linear-gradient(180deg, #091a30 0%, #040d1a 100%)',
                 color: '#ffffff',
-                p: { xs: 2.2, sm: 2.6 },
-                pb: { xs: 3, md: 4 },
                 height: { xs: 'auto', md: '100%' },
                 overflowY: { xs: 'visible', md: 'auto' },
                 display: 'flex',
                 flexDirection: 'column',
-                borderRight: { md: '1px solid rgba(255, 255, 255, 0.1)' },
-                boxShadow: { md: '4px 0 20px rgba(15, 36, 58, 0.22)' },
+                borderRight: {
+                  md: profileHasError
+                    ? '3px solid #fb7185'
+                    : isPatronProfileValid
+                      ? '2px solid #22c55e'
+                      : `3px solid ${THEME.brand.accent}`,
+                },
+                boxShadow: isPatronProfileValid
+                  ? { md: '4px 0 22px rgba(4, 13, 26, 0.35)' }
+                  : profileHasError
+                    ? { md: '6px 0 32px rgba(225, 29, 72, 0.32)' }
+                    : { md: '6px 0 34px rgba(246, 157, 27, 0.24)' },
                 zIndex: 5,
                 boxSizing: 'border-box',
+                transition: 'border-color 0.25s ease, box-shadow 0.25s ease',
               }}
             >
-              {/* Section Header */}
-              <Box sx={{ mb: 1.6 }}>
-                <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mb: 0.6 }}>
-                  <Typography
-                    id="patron-role-heading"
-                    component="h1"
-                    sx={{
-                      fontFamily: THEME.font.family,
-                      fontWeight: 700,
-                      color: '#ffffff',
-                      fontSize: { xs: '18.5px', sm: '20px' },
-                      letterSpacing: '-0.1px',
-                    }}
-                  >
-                    Clientele Profile
-                  </Typography>
-
-                  <Chip
-                    icon={
-                      isPatronProfileValid ? (
-                        <CheckMarkIcon sx={{ fontSize: '14px !important', color: '#86efac !important' }} />
-                      ) : (
-                        <UncheckedIcon sx={{ fontSize: '13px !important', color: '#cbd5e1 !important' }} />
-                      )
-                    }
-                    label={isPatronProfileValid ? 'Ready' : 'Required'}
-                    size="small"
-                    sx={{
-                      fontFamily: THEME.font.family,
-                      fontWeight: 700,
-                      fontSize: '11.5px',
-                      height: '26px',
-                      px: 0.4,
-                      bgcolor: isPatronProfileValid
-                        ? 'rgba(16, 124, 65, 0.35)'
-                        : clienteleError
-                          ? 'rgba(225, 29, 72, 0.28)'
-                          : 'rgba(255, 255, 255, 0.1)',
-                      color: isPatronProfileValid
-                        ? '#86efac'
-                        : clienteleError
-                          ? '#fecdd3'
-                          : '#e2e8f0',
-                      border: '1px solid',
-                      borderColor: isPatronProfileValid
-                        ? 'rgba(134, 239, 172, 0.45)'
-                        : clienteleError
-                          ? 'rgba(253, 164, 175, 0.6)'
-                          : 'rgba(255, 255, 255, 0.18)',
-                    }}
-                  />
-                </Box>
-
+              {/* Full-Bleed High-Impact Top Ribbon */}
+              <Box
+                sx={{
+                  width: '100%',
+                  px: { xs: 2.2, sm: 3 },
+                  py: 1.15,
+                  bgcolor: isPatronProfileValid
+                    ? THEME.status.success
+                    : profileHasError
+                      ? THEME.status.error
+                      : THEME.brand.accent,
+                  color: isPatronProfileValid || profileHasError ? '#ffffff' : '#05101f',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  gap: 0.9,
+                  boxSizing: 'border-box',
+                  boxShadow: isPatronProfileValid
+                    ? 'none'
+                    : '0 4px 14px rgba(0, 0, 0, 0.28)',
+                }}
+              >
+                {isPatronProfileValid ? (
+                  <CheckMarkIcon sx={{ fontSize: 18, flexShrink: 0 }} />
+                ) : (
+                  <RequiredIcon sx={{ fontSize: 19, flexShrink: 0 }} />
+                )}
                 <Typography
                   sx={{
-                    color: clienteleError ? '#fecdd3' : 'rgba(255, 255, 255, 0.78)',
-                    fontSize: '12.5px',
-                    lineHeight: 1.45,
                     fontFamily: THEME.font.family,
+                    fontWeight: 900,
+                    fontSize: '12.5px',
+                    letterSpacing: '0.9px',
+                    textTransform: 'uppercase',
+                    lineHeight: 1.2,
+                    textAlign: 'center',
                   }}
                 >
-                  {clienteleError
-                    ? 'Please choose your patron role to continue.'
-                    : 'Select your patron role to personalize your feedback.'}
+                  {isPatronProfileValid
+                    ? 'Step 1 Complete · Ready to Answer'
+                    : profileHasError
+                      ? 'Action Required · Complete Step 1 First'
+                      : 'Step 1 · Required Before Answering'}
                 </Typography>
               </Box>
 
-              {/* Isolated Live Clock */}
-              <LiveClockCard />
-
-              {/* Patron Category Radio Group */}
+              {/* Sidebar Padded Body */}
               <Box
-                role="radiogroup"
-                aria-labelledby="patron-role-heading"
-                aria-required="true"
                 sx={{
-                  display: 'grid',
-                  gridTemplateColumns: { xs: 'repeat(2, minmax(0, 1fr))', md: '1fr' },
-                  gap: 1.1,
-                  mb: 2,
+                  p: { xs: 2.2, sm: 2.8, lg: 3.1 },
+                  pb: { xs: 3, md: 3.5 },
+                  display: 'flex',
+                  flexDirection: 'column',
+                  flex: '1 1 auto',
                 }}
               >
-                {PATRON_TYPES.map((type, index) => {
-                  const isSelected = clientele === type.id;
-                  const IconComp = type.icon;
-
-                  return (
-                    <Box
-                      key={type.id}
-                      component="button"
-                      type="button"
-                      role="radio"
-                      aria-checked={isSelected}
-                      onClick={() => handlePatronSelect(type.id)}
+                {/* Section Header */}
+                <Box sx={{ mb: 2 }}>
+                  <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 1.2, mb: 1.1 }}>
+                    <Typography
+                      id="patron-role-heading"
+                      component="h1"
                       sx={{
-                        width: '100%',
-                        textAlign: 'left',
-                        p: { xs: 1.2, sm: 1.35 },
-                        borderRadius: '13px',
-                        cursor: 'pointer',
-                        bgcolor: isSelected
-                          ? 'rgba(246, 157, 27, 0.16)'
-                          : 'rgba(255, 255, 255, 0.05)',
-                        border: '1.5px solid',
-                        borderColor: isSelected
-                          ? THEME.brand.accent
-                          : clienteleError
-                            ? 'rgba(253, 164, 175, 0.5)'
-                            : 'rgba(255, 255, 255, 0.14)',
-                        boxShadow: isSelected ? '0 0 14px rgba(246, 157, 27, 0.24)' : 'none',
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'space-between',
-                        gap: 1.2,
-                        transition: 'background-color 0.16s ease, border-color 0.16s ease, box-shadow 0.16s ease',
-                        '&:hover': {
-                          bgcolor: isSelected
-                            ? 'rgba(246, 157, 27, 0.22)'
-                            : 'rgba(255, 255, 255, 0.1)',
-                          borderColor: isSelected
-                            ? THEME.brand.accent
-                            : 'rgba(255, 255, 255, 0.35)',
-                        },
-                        '&:focus-visible': {
-                          outline: `2.5px solid ${THEME.brand.accent}`,
-                          outlineOffset: '2px',
-                        },
+                        fontFamily: THEME.font.family,
+                        fontWeight: 800,
+                        color: '#ffffff',
+                        fontSize: { xs: '21px', sm: '23px' },
+                        letterSpacing: '-0.3px',
+                        lineHeight: 1.15,
                       }}
                     >
-                      <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.25, minWidth: 0, flex: 1 }}>
-                        <Box
-                          aria-hidden="true"
-                          sx={{
-                            width: 40,
-                            height: 40,
-                            borderRadius: '10px',
-                            display: 'flex',
-                            alignItems: 'center',
-                            justifyContent: 'center',
-                            bgcolor: isSelected
-                              ? 'rgba(246, 157, 27, 0.25)'
-                              : 'rgba(255, 255, 255, 0.09)',
-                            flexShrink: 0,
-                          }}
-                        >
-                          <IconComp
+                      Clientele Profile
+                    </Typography>
+
+                    <Chip
+                      icon={
+                        isPatronProfileValid ? (
+                          <CheckMarkIcon sx={{ fontSize: '16px !important', color: '#86efac !important' }} />
+                        ) : (
+                          <RequiredIcon
                             sx={{
-                              fontSize: 22,
-                              color: isSelected ? THEME.brand.accent : '#cbd5e1',
+                              fontSize: '16px !important',
+                              color: `${profileHasError ? '#ffffff' : '#05101f'} !important`,
                             }}
                           />
-                        </Box>
+                        )
+                      }
+                      label={isPatronProfileValid ? 'READY' : 'REQUIRED'}
+                      size="small"
+                      sx={{
+                        fontFamily: THEME.font.family,
+                        fontWeight: 900,
+                        fontSize: '12px',
+                        letterSpacing: '0.6px',
+                        height: '30px',
+                        px: 0.6,
+                        flexShrink: 0,
+                        bgcolor: isPatronProfileValid
+                          ? 'rgba(16, 124, 65, 0.38)'
+                          : profileHasError
+                            ? THEME.status.error
+                            : THEME.brand.accent,
+                        color: isPatronProfileValid
+                          ? '#86efac'
+                          : profileHasError
+                            ? '#ffffff'
+                            : '#05101f',
+                        border: '1.5px solid',
+                        borderColor: isPatronProfileValid
+                          ? 'rgba(134, 239, 172, 0.55)'
+                          : profileHasError
+                            ? '#fda4af'
+                            : '#fde68a',
+                        '@keyframes requiredPulse': {
+                          '0%, 100%': {
+                            boxShadow: profileHasError
+                              ? '0 0 0 0 rgba(225, 29, 72, 0.65)'
+                              : '0 0 0 0 rgba(246, 157, 27, 0.65)',
+                          },
+                          '50%': {
+                            boxShadow: profileHasError
+                              ? '0 0 0 8px rgba(225, 29, 72, 0)'
+                              : '0 0 0 8px rgba(246, 157, 27, 0)',
+                          },
+                        },
+                        animation: isPatronProfileValid ? 'none' : 'requiredPulse 1.8s ease-in-out infinite',
+                        '@media (prefers-reduced-motion: reduce)': {
+                          animation: 'none',
+                        },
+                      }}
+                    />
+                  </Box>
 
-                        <Box sx={{ minWidth: 0, flex: 1 }}>
-                          <Typography
+                  {/* High-Visibility Required Prompt */}
+                  <Box
+                    sx={{
+                      px: 1.5,
+                      py: 1.15,
+                      borderRadius: '11px',
+                      bgcolor: isPatronProfileValid
+                        ? 'rgba(16, 124, 65, 0.2)'
+                        : profileHasError
+                          ? 'rgba(225, 29, 72, 0.28)'
+                          : 'rgba(246, 157, 27, 0.18)',
+                      border: '1.5px solid',
+                      borderColor: isPatronProfileValid
+                        ? 'rgba(134, 239, 172, 0.45)'
+                        : profileHasError
+                          ? '#fb7185'
+                          : 'rgba(246, 157, 27, 0.7)',
+                      borderLeftWidth: '4px',
+                      borderLeftColor: isPatronProfileValid
+                        ? '#4ade80'
+                        : profileHasError
+                          ? '#fb7185'
+                          : THEME.brand.accent,
+                    }}
+                  >
+                    <Typography
+                      sx={{
+                        color: isPatronProfileValid
+                          ? '#bbf7d0'
+                          : profileHasError
+                            ? '#ffe4e6'
+                            : '#fffbeb',
+                        fontSize: '13.5px',
+                        fontWeight: 600,
+                        lineHeight: 1.4,
+                        fontFamily: THEME.font.family,
+                      }}
+                    >
+                      {isPatronProfileValid ? (
+                        'Profile complete! You can now answer the survey on the right.'
+                      ) : (
+                        <>
+                          <Box
                             component="span"
                             sx={{
-                              display: 'block',
-                              fontFamily: THEME.font.family,
-                              fontWeight: isSelected ? 700 : 600,
-                              fontSize: { xs: '13.5px', sm: '14.5px' },
-                              color: '#ffffff',
-                              lineHeight: 1.25,
-                              whiteSpace: 'nowrap',
-                              overflow: 'hidden',
-                              textOverflow: 'ellipsis',
+                              fontWeight: 900,
+                              color: profileHasError ? '#fda4af' : '#fbbf24',
+                              letterSpacing: '0.4px',
+                              mr: 0.6,
                             }}
                           >
-                            {type.label}
-                          </Typography>
-                          <Typography
-                            component="span"
-                            sx={{
-                              display: 'block',
-                              fontFamily: THEME.font.family,
-                              fontSize: '11px',
-                              color: isSelected ? '#fde68a' : 'rgba(255, 255, 255, 0.65)',
-                              lineHeight: 1.2,
-                              mt: 0.25,
-                              whiteSpace: 'nowrap',
-                              overflow: 'hidden',
-                              textOverflow: 'ellipsis',
-                            }}
-                          >
-                            {type.desc}
-                          </Typography>
-                        </Box>
-                      </Box>
+                            START HERE:
+                          </Box>
+                          {!clientele
+                            ? 'Select your patron role below to unlock the survey questions.'
+                            : isStudent
+                              ? 'Select your College and Course below to unlock the survey.'
+                              : 'Select your College below to unlock the survey.'}
+                        </>
+                      )}
+                    </Typography>
+                  </Box>
+                </Box>
 
-                      <Box
-                        aria-hidden="true"
-                        sx={{
-                          width: 26,
-                          height: 26,
-                          borderRadius: '8px',
-                          display: { xs: 'none', sm: 'flex' },
-                          alignItems: 'center',
-                          justifyContent: 'center',
-                          bgcolor: isSelected ? THEME.brand.accent : 'rgba(255, 255, 255, 0.09)',
-                          color: isSelected ? '#0f243a' : 'rgba(255, 255, 255, 0.72)',
-                          border: isSelected ? 'none' : '1px solid rgba(255, 255, 255, 0.14)',
-                          fontSize: '12px',
-                          fontFamily: THEME.font.family,
-                          fontWeight: 700,
-                          flexShrink: 0,
-                        }}
-                      >
-                        {isSelected ? <CheckMarkIcon sx={{ fontSize: 16 }} /> : index + 1}
-                      </Box>
-                    </Box>
-                  );
-                })}
-              </Box>
-
-              {/* Academic Affiliation (Searchable College & Course Autocomplete) */}
-              <Collapse in={isCollegeRequired} timeout={260} sx={{ width: '100%' }}>
-                <Box
+                {/* Eyebrow label above patron buttons */}
+                <Typography
                   sx={{
-                    p: 1.8,
-                    borderRadius: '13px',
-                    bgcolor: 'rgba(255, 255, 255, 0.06)',
-                    border: '1px solid',
-                    borderColor:
-                      collegeError || courseError
-                        ? 'rgba(253, 164, 175, 0.65)'
-                        : 'rgba(255, 255, 255, 0.16)',
+                    fontFamily: THEME.font.family,
+                    fontSize: '11.5px',
+                    fontWeight: 700,
+                    letterSpacing: '0.6px',
+                    textTransform: 'uppercase',
+                    color: clienteleError
+                      ? '#fda4af'
+                      : !clientele
+                        ? THEME.brand.accent
+                        : 'rgba(255, 255, 255, 0.65)',
                     mb: 1,
                   }}
                 >
-                  <Typography
-                    component="h2"
+                  Choose Your Role *
+                </Typography>
+
+                {/* Patron Category Radio Group */}
+                <Box
+                  role="radiogroup"
+                  aria-labelledby="patron-role-heading"
+                  aria-required="true"
+                  sx={{
+                    display: 'grid',
+                    gridTemplateColumns: { xs: 'repeat(2, minmax(0, 1fr))', md: '1fr' },
+                    gap: 1.15,
+                    mb: 2,
+                  }}
+                >
+                  {PATRON_TYPES.map((type, index) => {
+                    const isSelected = clientele === type.id;
+                    const IconComp = type.icon;
+
+                    return (
+                      <Box
+                        key={type.id}
+                        component="button"
+                        type="button"
+                        role="radio"
+                        aria-checked={isSelected}
+                        onClick={() => handlePatronSelect(type.id)}
+                        sx={{
+                          width: '100%',
+                          textAlign: 'left',
+                          p: { xs: 1.25, sm: 1.45 },
+                          borderRadius: '13px',
+                          cursor: 'pointer',
+                          bgcolor: isSelected
+                            ? 'rgba(246, 157, 27, 0.22)'
+                            : '#112744',
+                          border: isSelected ? '2px solid' : '1.5px solid',
+                          borderColor: isSelected
+                            ? THEME.brand.accent
+                            : clienteleError
+                              ? '#fb7185'
+                              : 'rgba(255, 255, 255, 0.22)',
+                          boxShadow: isSelected
+                            ? '0 0 20px rgba(246, 157, 27, 0.36)'
+                            : '0 2px 6px rgba(0, 0, 0, 0.2)',
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'space-between',
+                          gap: 1.25,
+                          transition: 'background-color 0.16s ease, border-color 0.16s ease, box-shadow 0.16s ease, transform 0.14s ease',
+                          '&:hover': {
+                            bgcolor: isSelected
+                              ? 'rgba(246, 157, 27, 0.28)'
+                              : '#18355a',
+                            borderColor: THEME.brand.accent,
+                            transform: 'translateX(2px)',
+                          },
+                          '&:focus-visible': {
+                            outline: `2.5px solid ${THEME.brand.accent}`,
+                            outlineOffset: '2px',
+                          },
+                        }}
+                      >
+                        <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.3, minWidth: 0, flex: 1 }}>
+                          <Box
+                            aria-hidden="true"
+                            sx={{
+                              width: 42,
+                              height: 42,
+                              borderRadius: '10px',
+                              display: 'flex',
+                              alignItems: 'center',
+                              justifyContent: 'center',
+                              bgcolor: isSelected
+                                ? THEME.brand.accent
+                                : 'rgba(246, 157, 27, 0.14)',
+                              border: '1px solid',
+                              borderColor: isSelected
+                                ? THEME.brand.accent
+                                : 'rgba(246, 157, 27, 0.3)',
+                              flexShrink: 0,
+                            }}
+                          >
+                            <IconComp
+                              sx={{
+                                fontSize: 22,
+                                color: isSelected ? '#05101f' : '#fbbf24',
+                              }}
+                            />
+                          </Box>
+
+                          <Box sx={{ minWidth: 0, flex: 1 }}>
+                            <Typography
+                              component="span"
+                              sx={{
+                                display: 'block',
+                                fontFamily: THEME.font.family,
+                                fontWeight: 700,
+                                fontSize: { xs: '14px', sm: '15px' },
+                                color: '#ffffff',
+                                lineHeight: 1.25,
+                                whiteSpace: 'nowrap',
+                                overflow: 'hidden',
+                                textOverflow: 'ellipsis',
+                              }}
+                            >
+                              {type.label}
+                            </Typography>
+                            <Typography
+                              component="span"
+                              sx={{
+                                display: 'block',
+                                fontFamily: THEME.font.family,
+                                fontSize: '11.5px',
+                                color: isSelected ? '#fde68a' : 'rgba(255, 255, 255, 0.74)',
+                                lineHeight: 1.2,
+                                mt: 0.25,
+                                whiteSpace: 'nowrap',
+                                overflow: 'hidden',
+                                textOverflow: 'ellipsis',
+                              }}
+                            >
+                              {type.desc}
+                            </Typography>
+                          </Box>
+                        </Box>
+
+                        <Box
+                          aria-hidden="true"
+                          sx={{
+                            width: 28,
+                            height: 28,
+                            borderRadius: '8px',
+                            display: { xs: 'none', sm: 'flex' },
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                            bgcolor: isSelected ? THEME.brand.accent : 'rgba(255, 255, 255, 0.1)',
+                            color: isSelected ? '#05101f' : '#e2e8f0',
+                            border: isSelected ? 'none' : '1px solid rgba(255, 255, 255, 0.2)',
+                            fontSize: '12px',
+                            fontFamily: THEME.font.family,
+                            fontWeight: 800,
+                            flexShrink: 0,
+                          }}
+                        >
+                          {isSelected ? <CheckMarkIcon sx={{ fontSize: 17 }} /> : index + 1}
+                        </Box>
+                      </Box>
+                    );
+                  })}
+                </Box>
+
+                {/* Academic Affiliation (Searchable College & Course Autocomplete) */}
+                <Collapse in={isCollegeRequired} timeout={260} sx={{ width: '100%' }}>
+                  <Box
+                    ref={affiliationBoxRef}
                     sx={{
-                      fontFamily: THEME.font.family,
-                      color: 'rgba(255, 255, 255, 0.9)',
-                      fontWeight: 700,
-                      mb: 1.4,
-                      fontSize: '11.5px',
-                      letterSpacing: '0.45px',
-                      textTransform: 'uppercase',
+                      p: 2,
+                      borderRadius: '13px',
+                      bgcolor: '#112744',
+                      border: '1.5px solid',
+                      borderColor:
+                        collegeError || courseError
+                          ? '#fb7185'
+                          : THEME.brand.accent,
+                      boxShadow: collegeError || courseError
+                        ? '0 0 14px rgba(225, 29, 72, 0.28)'
+                        : '0 0 14px rgba(246, 157, 27, 0.18)',
+                      mb: 2,
                     }}
                   >
-                    Academic Affiliation {isStudent ? '(College & Course)' : '(College Required)'}
-                  </Typography>
+                    <Typography
+                      component="h2"
+                      sx={{
+                        fontFamily: THEME.font.family,
+                        color: collegeError || courseError ? '#fda4af' : '#fde68a',
+                        fontWeight: 800,
+                        mb: 1.5,
+                        fontSize: '12px',
+                        letterSpacing: '0.5px',
+                        textTransform: 'uppercase',
+                      }}
+                    >
+                      Academic Affiliation {isStudent ? '(Required: College & Course)' : '(Required: College)'}
+                    </Typography>
 
-                  <Autocomplete
-                    options={SURVEY_COLLEGE_LIST}
-                    value={selectedCollege || null}
-                    onChange={handleCollegeChange}
-                    size="small"
-                    autoHighlight
-                    slotProps={{
-                      paper: {
-                        sx: {
-                          fontFamily: THEME.font.family,
-                          fontSize: '13px',
-                          borderRadius: '10px',
-                          mt: 0.5,
-                        },
-                      },
-                      listbox: {
-                        sx: {
-                          '& .MuiAutocomplete-option': {
-                            fontFamily: THEME.font.family,
-                            fontSize: '13px',
-                          },
-                        },
-                      },
-                    }}
-                    renderInput={(params) => (
-                      <TextField
-                        {...params}
-                        label="College / Unit *"
-                        placeholder="Search or select college"
-                        error={collegeError}
-                        helperText={collegeError ? 'Please select your college.' : ''}
-                        sx={{ ...sidebarAutocompleteFieldSx(collegeError), mb: isStudent ? 1.5 : 0 }}
-                      />
-                    )}
-                  />
-
-                  {isStudent && (
                     <Autocomplete
-                      options={availableCourses}
-                      value={selectedCourse || null}
-                      onChange={handleCourseChange}
-                      disabled={availableCourses.length === 0}
+                      options={SURVEY_COLLEGE_LIST}
+                      value={selectedCollege || null}
+                      onChange={handleCollegeChange}
                       size="small"
                       autoHighlight
-                      noOptionsText={selectedCollege ? 'No matching course found' : 'Select a college first'}
                       slotProps={{
                         paper: {
                           sx: {
@@ -1329,7 +1480,7 @@ const SatisfactionSurvey = () => {
                           sx: {
                             '& .MuiAutocomplete-option': {
                               fontFamily: THEME.font.family,
-                              fontSize: '12.5px',
+                              fontSize: '13px',
                             },
                           },
                         },
@@ -1337,19 +1488,64 @@ const SatisfactionSurvey = () => {
                       renderInput={(params) => (
                         <TextField
                           {...params}
-                          label="Course / Program *"
-                          placeholder={
-                            selectedCollege ? 'Type to search course…' : 'Select a college first'
-                          }
-                          error={courseError}
-                          helperText={courseError ? 'Please select your course.' : ''}
-                          sx={sidebarAutocompleteFieldSx(courseError)}
+                          label="College / Unit *"
+                          placeholder="Search or select college"
+                          error={collegeError}
+                          helperText={collegeError ? 'Please select your college.' : ''}
+                          sx={{ ...sidebarAutocompleteFieldSx(collegeError), mb: isStudent ? 1.5 : 0 }}
                         />
                       )}
                     />
-                  )}
+
+                    {isStudent && (
+                      <Autocomplete
+                        options={availableCourses}
+                        value={selectedCourse || null}
+                        onChange={handleCourseChange}
+                        disabled={availableCourses.length === 0}
+                        size="small"
+                        autoHighlight
+                        noOptionsText={selectedCollege ? 'No matching course found' : 'Select a college first'}
+                        slotProps={{
+                          paper: {
+                            sx: {
+                              fontFamily: THEME.font.family,
+                              fontSize: '13px',
+                              borderRadius: '10px',
+                              mt: 0.5,
+                            },
+                          },
+                          listbox: {
+                            sx: {
+                              '& .MuiAutocomplete-option': {
+                                fontFamily: THEME.font.family,
+                                fontSize: '12.5px',
+                              },
+                            },
+                          },
+                        }}
+                        renderInput={(params) => (
+                          <TextField
+                            {...params}
+                            label="Course / Program *"
+                            placeholder={
+                              selectedCollege ? 'Type to search course…' : 'Select a college first'
+                            }
+                            error={courseError}
+                            helperText={courseError ? 'Please select your course.' : ''}
+                            sx={sidebarAutocompleteFieldSx(courseError)}
+                          />
+                        )}
+                      />
+                    )}
+                  </Box>
+                </Collapse>
+
+                {/* Live Clock tucked cleanly at the bottom so Patron Roles are top-of-mind */}
+                <Box sx={{ mt: 'auto', pt: 1.5 }}>
+                  <LiveClockCard />
                 </Box>
-              </Collapse>
+              </Box>
             </Box>
 
             {/* Right Workspace: Questions, Feedback & Submit */}
@@ -1379,6 +1575,127 @@ const SatisfactionSurvey = () => {
                   gap: 2.2,
                 }}
               >
+                {/* Spotlight Banner directing patrons to the Left Sidebar until Step 1 is complete */}
+                {!isPatronProfileValid && (
+                  <Box
+                    onClick={() => focusClienteleSidebar(Boolean(clientele && isCollegeRequired), true)}
+                    role="button"
+                    tabIndex={0}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault();
+                        focusClienteleSidebar(Boolean(clientele && isCollegeRequired), true);
+                      }
+                    }}
+                    sx={{
+                      px: { xs: 2, sm: 2.6 },
+                      py: 1.6,
+                      borderRadius: '14px',
+                      bgcolor: '#0b1d33',
+                      border: `2px solid ${THEME.brand.accent}`,
+                      color: '#ffffff',
+                      display: 'flex',
+                      flexWrap: 'wrap',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      gap: 1.5,
+                      cursor: 'pointer',
+                      boxShadow: '0 8px 22px rgba(11, 29, 51, 0.18)',
+                      transition: 'transform 0.15s ease, box-shadow 0.15s ease',
+                      '&:hover': {
+                        transform: 'translateY(-1px)',
+                        boxShadow: '0 10px 26px rgba(11, 29, 51, 0.25)',
+                      },
+                      '&:focus-visible': {
+                        outline: `3px solid ${THEME.brand.accent}`,
+                        outlineOffset: '2px',
+                      },
+                    }}
+                  >
+                    <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.3 }}>
+                      <Box
+                        aria-hidden="true"
+                        sx={{
+                          width: 36,
+                          height: 36,
+                          borderRadius: '10px',
+                          bgcolor: THEME.brand.accent,
+                          color: '#05101f',
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          flexShrink: 0,
+                        }}
+                      >
+                        <ArrowBackIcon sx={{ fontSize: 22 }} />
+                      </Box>
+                      <Box>
+                        <Typography
+                          sx={{
+                            fontFamily: THEME.font.family,
+                            fontSize: { xs: '14px', sm: '15px' },
+                            fontWeight: 800,
+                            color: '#ffffff',
+                            lineHeight: 1.25,
+                          }}
+                        >
+                          {!clientele
+                            ? 'Start on the Left: Select your Clientele Profile first'
+                            : isStudent
+                              ? 'Almost ready: Select your College and Course on the left'
+                              : 'Almost ready: Select your College on the left'}
+                        </Typography>
+                        <Typography
+                          sx={{
+                            fontFamily: THEME.font.family,
+                            fontSize: '12px',
+                            fontWeight: 500,
+                            color: '#fde68a',
+                            mt: 0.2,
+                          }}
+                        >
+                          The 10 survey questions below unlock automatically once Step 1 is complete.
+                        </Typography>
+                      </Box>
+                    </Box>
+
+                    <Chip
+                      icon={<LockIcon sx={{ fontSize: '15px !important', color: '#05101f !important' }} />}
+                      label="STEP 1 REQUIRED"
+                      size="small"
+                      sx={{
+                        fontFamily: THEME.font.family,
+                        fontWeight: 800,
+                        fontSize: '11.5px',
+                        letterSpacing: '0.5px',
+                        height: '28px',
+                        bgcolor: THEME.brand.accent,
+                        color: '#05101f',
+                      }}
+                    />
+                  </Box>
+                )}
+
+                {/* Survey Questions, Comments & Submit — gently dimmed until Step 1 is complete */}
+                <Box
+                  onClick={
+                    !isPatronProfileValid
+                      ? () => focusClienteleSidebar(Boolean(clientele && isCollegeRequired), true)
+                      : undefined
+                  }
+                  sx={{
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: 2.2,
+                    opacity: isPatronProfileValid ? 1 : 0.44,
+                    filter: isPatronProfileValid ? 'none' : 'grayscale(25%)',
+                    cursor: isPatronProfileValid ? 'default' : 'pointer',
+                    transition: 'opacity 0.25s ease, filter 0.25s ease',
+                    '& > *': {
+                      pointerEvents: isPatronProfileValid ? 'auto' : 'none',
+                    },
+                  }}
+                >
                 {/* Unified Progress Banner & View Style Toggle */}
                 <Paper
                   elevation={0}
@@ -1609,15 +1926,35 @@ const SatisfactionSurvey = () => {
                       <Box role="status" aria-live="polite" sx={{ minHeight: '28px', display: 'flex', alignItems: 'center' }}>
                         {statusNote && (
                           <Chip
-                            icon={<CheckIcon sx={{ fontSize: '16px !important', color: '#ffffff !important' }} />}
+                            icon={
+                              <CheckIcon
+                                sx={{
+                                  fontSize: '16px !important',
+                                  color:
+                                    completedCount === SURVEY_QUESTIONS.length && !isPatronProfileValid
+                                      ? `${THEME.status.warningBold} !important`
+                                      : '#ffffff !important',
+                                }}
+                              />
+                            }
                             label={statusNote}
                             size="small"
                             sx={{
                               fontFamily: THEME.font.family,
                               fontWeight: 700,
                               fontSize: '12px',
-                              bgcolor: THEME.status.success,
-                              color: '#ffffff',
+                              bgcolor:
+                                completedCount === SURVEY_QUESTIONS.length && !isPatronProfileValid
+                                  ? THEME.status.warningLight
+                                  : THEME.status.success,
+                              color:
+                                completedCount === SURVEY_QUESTIONS.length && !isPatronProfileValid
+                                  ? THEME.status.warningBold
+                                  : '#ffffff',
+                              border:
+                                completedCount === SURVEY_QUESTIONS.length && !isPatronProfileValid
+                                  ? `1px solid ${THEME.brand.accent}`
+                                  : 'none',
                               height: '28px',
                             }}
                           />
@@ -1983,18 +2320,61 @@ const SatisfactionSurvey = () => {
                     )}
                   </Box>
 
-                  <Typography
-                    variant="caption"
-                    sx={{
-                      color: THEME.text.secondary,
-                      fontFamily: THEME.font.family,
-                      fontSize: '12px',
-                      textAlign: 'center',
-                    }}
-                  >
-                    Please select your clientele profile and rate all 10 questions before submitting.
-                  </Typography>
+                  {!isPatronProfileValid ? (
+                    <Box
+                      component="button"
+                      type="button"
+                      onClick={() => focusClienteleSidebar(Boolean(clientele && isCollegeRequired))}
+                      sx={{
+                        px: 1.8,
+                        py: 0.85,
+                        borderRadius: '10px',
+                        bgcolor: THEME.status.warningLight,
+                        border: `1.5px solid ${THEME.brand.goldBorder}`,
+                        color: THEME.status.warningBold,
+                        fontFamily: THEME.font.family,
+                        fontSize: '12.5px',
+                        fontWeight: 600,
+                        textAlign: 'center',
+                        cursor: 'pointer',
+                        transition: 'background-color 0.15s ease, border-color 0.15s ease',
+                        '&:hover': {
+                          bgcolor: '#fef3c7',
+                          borderColor: THEME.brand.accent,
+                        },
+                        '&:focus-visible': {
+                          outline: `2px solid ${THEME.brand.accent}`,
+                          outlineOffset: '2px',
+                        },
+                      }}
+                    >
+                      {!clientele
+                        ? 'Please select your Clientele Profile on the left before submitting.'
+                        : isStudent
+                          ? 'Please select your College and Course under Clientele Profile on the left.'
+                          : 'Please select your College under Clientele Profile on the left.'}
+                    </Box>
+                  ) : (
+                    <Typography
+                      variant="caption"
+                      sx={{
+                        color:
+                          completedCount === SURVEY_QUESTIONS.length
+                            ? THEME.status.success
+                            : THEME.text.secondary,
+                        fontFamily: THEME.font.family,
+                        fontSize: '12px',
+                        fontWeight: completedCount === SURVEY_QUESTIONS.length ? 600 : 500,
+                        textAlign: 'center',
+                      }}
+                    >
+                      {completedCount === SURVEY_QUESTIONS.length
+                        ? 'Clientele profile and all 10 ratings complete — ready to submit!'
+                        : `Clientele profile ready. Rate all 10 questions (${completedCount}/10 completed) before submitting.`}
+                    </Typography>
+                  )}
                 </Paper>
+                </Box>
               </Box>
             </Box>
           </Box>
