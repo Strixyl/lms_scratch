@@ -1,5 +1,6 @@
 import React, { useEffect, useState, useRef } from 'react';
 import axios from 'axios';
+import { API_BASE_URL } from '../constants/apiConfig';
 import { DataGrid } from '@mui/x-data-grid';
 import { Box, TextField, Button, FormControl, InputLabel, Select, MenuItem } from '@mui/material';
 import * as XLSX from 'xlsx';
@@ -50,7 +51,7 @@ const LoginData = () => {
         params.college = selectedCollege;
       }
 
-      const response = await axios.get('http://localhost:5000/api/logins', { params });
+      const response = await axios.get(`${API_BASE_URL}/api/logins`, { params });
 
       let formatted = response.data.map((row, index) => ({
         id: index + 1,
@@ -79,7 +80,7 @@ const LoginData = () => {
     setSelectedCollege('All');
     setSelectedSection('All');
     try {
-      const response = await axios.get('http://localhost:5000/api/logins');
+      const response = await axios.get(`${API_BASE_URL}/api/logins`);
       let formatted = response.data.map((row, index) => ({
         id: index + 1,
         ...row,

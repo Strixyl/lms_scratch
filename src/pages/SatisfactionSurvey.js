@@ -1,6 +1,7 @@
 import React, { useState, useRef, useEffect, useMemo, useCallback, memo } from 'react';
 import Header from '../Components/Header';
 import TopBar from '../Components/TopBar';
+import { API_BASE_URL } from '../constants/apiConfig';
 import {
   Box,
   Typography,
@@ -941,7 +942,7 @@ const SatisfactionSurvey = () => {
     setIsSubmitting(true);
     try {
       await axios.post(
-        'http://localhost:5000/api/survey',
+        `${API_BASE_URL}/api/survey`,
         {
           clientele,
           college: selectedCollege,

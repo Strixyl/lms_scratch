@@ -20,6 +20,7 @@ import CloseIcon from '@mui/icons-material/Close';
 import ArrowBackIcon from '@mui/icons-material/ArrowBack';
 import PlaceIcon from '@mui/icons-material/Place';
 import axios from 'axios';
+import { API_BASE_URL } from '../constants/apiConfig';
 // library logo asset
 import henryLuceLogo from '../assets/henryluce.png';
 // footer banner asset
@@ -104,7 +105,7 @@ const Login = () => {
     if (timeoutRef.current) clearTimeout(timeoutRef.current);
 
     try {
-      const response = await axios.post('http://localhost:5000/api/student-lookup', {
+      const response = await axios.post(`${API_BASE_URL}/api/student-lookup`, {
         idNumber: input,
         section: selectedSection || 'Entrance',
       });
@@ -380,7 +381,7 @@ const Login = () => {
                   >
                     {isScanned ? (
                       <Avatar
-                        src={`http://localhost:5000/api/photos/${formData.idNumber}`}
+                        src={`${API_BASE_URL}/api/photos/${formData.idNumber}`}
                         alt="Patron"
                         variant="square"
                         sx={{ width: '100%', height: '100%' }}

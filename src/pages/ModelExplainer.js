@@ -20,6 +20,7 @@ import {
 import Header from '../Components/Header';
 import TopBar from '../Components/TopBar';
 import { THEME } from '../constants/themeTokens';
+import { API_BASE_URL, NLP_BASE_URL } from '../constants/apiConfig';
 
 import {
   explainerTheme,
@@ -93,27 +94,27 @@ export default function ModelExplainer() {
     try {
       let response;
       try {
-        response = await axios.post('http://localhost:5001/api/debug/explain-scores', payload, {
+        response = await axios.post(`${API_BASE_URL}/api/debug/explain-scores`, payload, {
           timeout: 3500,
           signal: controller.signal,
         });
         if (!controller.signal.aborted) {
           setIsLiveConnected(true);
         }
-      } catch (errDirect) {
-        if (axios.isCancel(errDirect) || errDirect.name === 'CanceledError' || controller.signal.aborted) {
+      } catch (errGateway) {
+        if (axios.isCancel(errGateway) || errGateway.name === 'CanceledError' || controller.signal.aborted) {
           return;
         }
         try {
-          response = await axios.post('http://localhost:5000/api/debug/explain-scores', payload, {
+          response = await axios.post(`${NLP_BASE_URL}/api/debug/explain-scores`, payload, {
             timeout: 3500,
             signal: controller.signal,
           });
           if (!controller.signal.aborted) {
             setIsLiveConnected(true);
           }
-        } catch (errGateway) {
-          if (axios.isCancel(errGateway) || errGateway.name === 'CanceledError' || controller.signal.aborted) {
+        } catch (errDirect) {
+          if (axios.isCancel(errDirect) || errDirect.name === 'CanceledError' || controller.signal.aborted) {
             return;
           }
           throw new Error('ML endpoints offline');
@@ -186,7 +187,7 @@ export default function ModelExplainer() {
     setIsFetchingSurveys(true);
     setFetchError('');
     try {
-      const res = await axios.get('http://localhost:5000/api/surveys', { timeout: 6000 });
+      const res = await axios.get(`${API_BASE_URL}/api/surveys`, { timeout: 6000 });
       const data = Array.isArray(res.data) ? res.data : [];
       setSubmittedSurveys(data);
 
