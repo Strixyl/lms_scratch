@@ -1,5 +1,6 @@
 import React, { useEffect, useState, useMemo } from 'react';
 import axios from 'axios';
+import { API_BASE_URL } from '../constants/apiConfig';
 import { DataGrid } from '@mui/x-data-grid';
 import {
   Box,
@@ -177,7 +178,7 @@ const BookCatalogue = () => {
       return;
     }
     try {
-      await axios.post('http://localhost:5000/api/card-and-packet', {
+      await axios.post(`${API_BASE_URL}/api/card-and-packet`, {
         selectedLibrary1: lib,
         section1: (encodeData.section || '').trim(),
         authorName1: (encodeData.authorName || '').trim(),
@@ -214,7 +215,7 @@ const BookCatalogue = () => {
 
   const fetchCardPackets = async () => {
     try {
-      const res = await axios.get('http://localhost:5000/api/card-and-packet');
+      const res = await axios.get(`${API_BASE_URL}/api/card-and-packet`);
       const formatted = res.data.map((row, index) => ({
         id: row.CardID || row.id || `card-${index}`,
         ...row,
@@ -798,7 +799,7 @@ const BookCatalogue = () => {
       try {
         await Promise.all(
           selectedRows.map((row) =>
-            axios.delete(`http://localhost:5000/api/card-and-packet/${row.recordId}/book/${row.bookNum}`)
+            axios.delete(`${API_BASE_URL}/api/card-and-packet/${row.recordId}/book/${row.bookNum}`)
           )
         );
         setRowSelectionModel({ type: 'include', ids: new Set() });
@@ -809,7 +810,7 @@ const BookCatalogue = () => {
       }
     } else if (target) {
       try {
-        await axios.delete(`http://localhost:5000/api/card-and-packet/${target.recordId}/book/${target.bookNum}`);
+        await axios.delete(`${API_BASE_URL}/api/card-and-packet/${target.recordId}/book/${target.bookNum}`);
         fetchCardPackets();
       } catch (error) {
         console.error('Error deleting book entry:', error);

@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react';
 import axios from 'axios';
+import { API_BASE_URL } from '../constants/apiConfig';
 import {
   Box, Typography, Card, CardContent,
   Table, TableBody, TableCell, TableContainer, TableHead,
@@ -286,7 +287,7 @@ function SentimentDashboard() {
     setLoading(true);
     setFetchError('');
     try {
-      const response = await axios.get('http://localhost:5000/api/surveys');
+      const response = await axios.get(`${API_BASE_URL}/api/surveys`);
       setSurveys(response.data || []);
       setPage(0);
       setSelectedRowIds([]);
@@ -381,7 +382,7 @@ function SentimentDashboard() {
     setDeleting(true);
     try {
       if (recordToDelete) {
-        const response = await axios.delete(`http://localhost:5000/api/surveys/${recordToDelete.Id}`);
+        const response = await axios.delete(`${API_BASE_URL}/api/surveys/${recordToDelete.Id}`);
         if (response.data.success) {
           setSurveys(prev => prev.filter(s => s.Id !== recordToDelete.Id));
           setSelectedRowIds(prev => prev.filter(id => id !== recordToDelete.Id));
@@ -391,7 +392,7 @@ function SentimentDashboard() {
           showToast('Review entry deleted successfully.', 'success');
         }
       } else if (selectedRowIds.length > 0) {
-        const deletePromises = selectedRowIds.map(id => axios.delete(`http://localhost:5000/api/surveys/${id}`));
+        const deletePromises = selectedRowIds.map(id => axios.delete(`${API_BASE_URL}/api/surveys/${id}`));
         await Promise.all(deletePromises);
         setSurveys(prev => prev.filter(s => !selectedRowIds.includes(s.Id)));
         if (inspectedReview && selectedRowIds.includes(inspectedReview.Id)) {

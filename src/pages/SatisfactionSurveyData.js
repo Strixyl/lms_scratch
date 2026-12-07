@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import axios from 'axios';
+import { API_BASE_URL } from '../constants/apiConfig';
 import { DataGrid } from '@mui/x-data-grid';
 import { Box, Button, TextField, FormControl, InputLabel, Select, MenuItem } from '@mui/material';
 import Header from '../Components/Header';
@@ -102,7 +103,7 @@ const SatisfactionSurveyData = () => {
         ...overrideParams
       };
 
-      const response = await axios.get('http://localhost:5000/api/surveys', { params });
+      const response = await axios.get(`${API_BASE_URL}/api/surveys`, { params });
 
       const formatted = response.data.map((row, index) => ({
         id: row.Id || index + 1, // prefer sql id

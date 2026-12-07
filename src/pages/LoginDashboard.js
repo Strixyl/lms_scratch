@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useRef, useMemo } from 'react';
 import axios from 'axios';
+import { API_BASE_URL } from '../constants/apiConfig';
 import {
   Box, Typography, Card, CardContent,
   Table, TableBody, TableCell, TableContainer, TableHead,
@@ -913,7 +914,7 @@ const LoginDashboard = () => {
   const fetchLogins = async () => {
     setLoading(true);
     try {
-      const response = await axios.get('http://localhost:5000/api/logins');
+      const response = await axios.get(`${API_BASE_URL}/api/logins`);
       let data = response.data || [];
 
       data = data.filter(item => {
@@ -1482,11 +1483,11 @@ const LoginDashboard = () => {
     setDeleting(true);
     try {
       if (recordToDelete) {
-        await axios.delete(`http://localhost:5000/api/logins/${recordToDelete.LogID}`);
+        await axios.delete(`${API_BASE_URL}/api/logins/${recordToDelete.LogID}`);
         setSnackbarMsg('Login record deleted successfully.');
         setSelectedLogIds(prev => prev.filter(id => id !== recordToDelete.LogID));
       } else if (selectedLogIds.length > 0) {
-        await axios.post('http://localhost:5000/api/logins/delete-batch', { ids: selectedLogIds });
+        await axios.post(`${API_BASE_URL}/api/logins/delete-batch`, { ids: selectedLogIds });
         setSnackbarMsg(`${selectedLogIds.length} login records deleted successfully.`);
         setSelectedLogIds([]);
       }

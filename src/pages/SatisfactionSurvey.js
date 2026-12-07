@@ -1,6 +1,7 @@
 import React, { useState, useRef, useEffect, useMemo, useCallback, memo } from 'react';
 import Header from '../Components/Header';
 import TopBar from '../Components/TopBar';
+import { API_BASE_URL } from '../constants/apiConfig';
 import {
   Box,
   Typography,
@@ -941,7 +942,7 @@ const SatisfactionSurvey = () => {
     setIsSubmitting(true);
     try {
       await axios.post(
-        'http://localhost:5000/api/survey',
+        `${API_BASE_URL}/api/survey`,
         {
           clientele,
           college: selectedCollege,
@@ -1012,7 +1013,7 @@ const SatisfactionSurvey = () => {
                 width: { xs: '100%', md: '345px', lg: '370px' },
                 minWidth: { md: '325px', lg: '355px' },
                 flexShrink: 0,
-                background: 'linear-gradient(180deg, #16324f 0%, #0d2137 100%)',
+                background: 'linear-gradient(180deg, #16324f 0%, #0d2137 100%)', // COLOR CODE FOR HEX SIDEBAR
                 color: '#ffffff',
                 p: { xs: 2.2, sm: 2.6 },
                 pb: { xs: 3, md: 4 },

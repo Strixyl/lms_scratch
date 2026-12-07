@@ -17,6 +17,7 @@ import UpdateIcon from '@mui/icons-material/Update';
 import ClearAllIcon from '@mui/icons-material/ClearAll';
 import PrintIcon from '@mui/icons-material/Print';
 import axios from 'axios';
+import { API_BASE_URL } from '../constants/apiConfig';
 
 const libraries = ["Elementary School Library", "Henry Luce III Library", "Kindergarten Library", "Junior High School Library", "Law Library", "Senior High School Library", "Theology Library"];
 const sections = ["American Corner", "Archives", "Circulation", "Elementary", "Filipiniana", "General Library", "Graduate Studies Library", "Junior High School", "Kindergarten", "Medicine", "Meyer Asian Collection", "Law", "Library Science Collection", "Periodicals", "Rare Filipiniana", "Reference", "Senior High School", "Serials", "Theology Library", "Thesis Collection"];
@@ -103,7 +104,7 @@ export default function CardAndPacket() {
   const handleSave = async () => {
     try {
       const payload = preparePayload();
-      await axios.post('http://localhost:5000/api/card-and-packet', payload);
+      await axios.post(`${API_BASE_URL}/api/card-and-packet`, payload);
       alert('Data saved successfully!');
       handleClear();
     } catch (error) {
@@ -119,7 +120,7 @@ export default function CardAndPacket() {
   const handleSearch = async () => {
     if (!searchQuery.trim()) { alert('Enter the accession number!'); return; }
     try {
-      const response = await axios.get('http://localhost:5000/api/card-and-packet/search', {
+      const response = await axios.get(`${API_BASE_URL}/api/card-and-packet/search`, {
         params: { accessionNumber: searchQuery.trim() }
       });
       if (response.data.length === 0) { alert('No entries found.'); return; }
@@ -159,7 +160,7 @@ export default function CardAndPacket() {
     if (!selectedDocId) { alert('No entry selected to update.'); return; }
     try {
       const payload = preparePayload();
-      await axios.put(`http://localhost:5000/api/card-and-packet/${selectedDocId}`, payload);
+      await axios.put(`${API_BASE_URL}/api/card-and-packet/${selectedDocId}`, payload);
       alert('Entry updated successfully.');
       setSelectedLibrary1(payload.selectedLibrary1); setSection1(payload.section1); setAccessionNumber(payload.accessionNumber1); setBarcodeValue(payload.barcodeValue1); setIsoCodeValue(payload.isoCodeValue1);
       setSelectedLibrary2(payload.selectedLibrary2); setSection2(payload.section2); setAccessionNumber2(payload.accessionNumber2); setBarcodeValue2(payload.barcodeValue2); setIsoCodeValue2(payload.isoCodeValue2);
