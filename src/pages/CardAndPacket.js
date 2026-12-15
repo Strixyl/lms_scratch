@@ -525,14 +525,30 @@ export default function CardAndPacket() {
     window.scrollTo(0, 0);
   };
 
+  const formatPacketBarcode = (library, barcode) => {
+    const libPrefix = library ? (library.includes('Henry Luce') ? 'HL' : '') : '';
+    const cleanBarcode = (barcode || '').trim();
+    if (!cleanBarcode) return libPrefix;
+    if (libPrefix && !cleanBarcode.toUpperCase().startsWith(libPrefix.toUpperCase())) {
+      return `${libPrefix} ${cleanBarcode}`;
+    }
+    return cleanBarcode;
+  };
+
+  const formatPacketCopyNum = (copyNum) => {
+    const clean = (copyNum || '').trim();
+    if (!clean) return '';
+    return clean.replace(/^(?:copy|c\.?)\s*/i, '');
+  };
+
   const handleOpenPrint = () => setPrintModalOpen(true);
 
   const handlePrint = () => {
     const rawCardData = [
-      { library: selectedLibrary1, section: section1, author: publisherAuthor1 || authorLastName1, title: bookTitle1, accession: accessionNumber1, barcode: barcodeValue1, callNum: callNumber1, isoCode: isoCodeValue1 },
-      { library: selectedLibrary2, section: section2, author: publisherAuthor2 || authorLastName2, title: bookTitle2, accession: accessionNumber2, barcode: barcodeValue2, callNum: callNumber2, isoCode: isoCodeValue2 },
-      { library: selectedLibrary3, section: section3, author: publisherAuthor3 || authorLastName3, title: bookTitle3, accession: accessionNumber3, barcode: barcodeValue3, callNum: callNumber3, isoCode: isoCodeValue3 },
-      { library: selectedLibrary4, section: section4, author: publisherAuthor4 || authorLastName4, title: bookTitle4, accession: accessionNumber4, barcode: barcodeValue4, callNum: callNumber4, isoCode: isoCodeValue4 },
+      { library: selectedLibrary1, section: section1, author: publisherAuthor1 || authorLastName1, title: bookTitle1, accession: accessionNumber1, barcode: barcodeValue1, callNum: callNumber1, copyNum: copyNumber1, isoCode: isoCodeValue1 },
+      { library: selectedLibrary2, section: section2, author: publisherAuthor2 || authorLastName2, title: bookTitle2, accession: accessionNumber2, barcode: barcodeValue2, callNum: callNumber2, copyNum: copyNumber2, isoCode: isoCodeValue2 },
+      { library: selectedLibrary3, section: section3, author: publisherAuthor3 || authorLastName3, title: bookTitle3, accession: accessionNumber3, barcode: barcodeValue3, callNum: callNumber3, copyNum: copyNumber3, isoCode: isoCodeValue3 },
+      { library: selectedLibrary4, section: section4, author: publisherAuthor4 || authorLastName4, title: bookTitle4, accession: accessionNumber4, barcode: barcodeValue4, callNum: callNumber4, copyNum: copyNumber4, isoCode: isoCodeValue4 },
     ];
 
     const activeBooks = rawCardData.filter(b => b.title || b.accession || b.author || b.callNum);
@@ -606,7 +622,8 @@ export default function CardAndPacket() {
     `).join('');
 
     const packetsHTML = cardData.map((card, idx) => {
-      const libPrefix = card.library ? (card.library.includes('Henry Luce') ? 'HL' : '') : '';
+      const packetBarcodeText = formatPacketBarcode(card.library, card.barcode);
+      const copyNumText = formatPacketCopyNum(card.copyNum);
       return `
       <div class="packet">
         <div class="packet-header">
@@ -614,19 +631,23 @@ export default function CardAndPacket() {
         </div>
         <div class="packet-fields">
           <div class="packet-row-split">
-            <div class="packet-field-item">
+            <div class="packet-field-item packet-call-item">
               <span class="packet-label">CALL No.</span>
               <span class="packet-val underline">${card.callNum || ''}</span>
             </div>
-            <div class="packet-field-item">
+            <div class="packet-field-item packet-acc-item">
               <span class="packet-label">ACC. No.</span>
               <span class="packet-val underline">${card.accession || ''}</span>
+            </div>
+            <div class="packet-field-item packet-copy-item">
+              <span class="packet-label">c.</span>
+              <span class="packet-val underline center-text">${copyNumText}</span>
             </div>
           </div>
         </div>
         <div class="packet-fold-box"></div>
         <div class="packet-bottom-row">
-          <span class="packet-prefix-label">${libPrefix}</span>
+          <span class="packet-prefix-label">${packetBarcodeText}</span>
           ${(card.isoCode && idx === 0) ? `<div class="packet-iso">${card.isoCode.replace('REV.', '<br>REV.').replace('April', '<br>April')}</div>` : ''}
         </div>
       </div>
@@ -791,9 +812,6 @@ export default function CardAndPacket() {
             text-align: center;
           }
           .packet-iso {
-            position: absolute;
-            top: 0;
-            right: 0;
             font-size: 6pt;
             text-align: right;
             line-height: 1.2;
@@ -806,13 +824,24 @@ export default function CardAndPacket() {
           }
           .packet-row-split {
             display: flex;
-            gap: 16px;
+            flex-wrap: nowrap;
+            gap: 8px;
             align-items: flex-end;
+            width: 100%;
           }
           .packet-field-item {
             display: flex;
             align-items: flex-end;
+            min-width: 0;
+          }
+          .packet-call-item {
+            flex: 1.35;
+          }
+          .packet-acc-item {
             flex: 1;
+          }
+          .packet-copy-item {
+            flex: 0 0 44px;
           }
           .packet-bottom-row {
             display: flex;
@@ -822,19 +851,26 @@ export default function CardAndPacket() {
             margin-bottom: 4px;
           }
           .packet-label {
-            font-size: 9.5pt;
+            font-size: 9pt;
             font-weight: bold;
             white-space: nowrap;
-            margin-right: 6px;
+            margin-right: 4px;
           }
           .packet-val {
-            font-size: 9.5pt;
+            font-size: 9pt;
             font-weight: bold;
-            flex-grow: 1;
+            flex: 1 1 0;
+            width: auto;
+            min-width: 0;
+            white-space: nowrap;
+          }
+          .packet-copy-item .packet-val {
+            padding-left: 0;
           }
           .packet-prefix-label {
             font-size: 9.5pt;
             font-weight: bold;
+            white-space: nowrap;
           }
           .packet-fold-box {
             border-top: 1px solid #000;
@@ -1089,36 +1125,38 @@ export default function CardAndPacket() {
                 ) : (
                   <Box sx={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gridTemplateRows: '1fr 1fr', gap: '0px', height: '700px', fontFamily: 'Times New Roman, serif', fontSize: '9pt', border: '1px solid #000' }}>
                     {previewColumns.map((col, i) => {
-                      const libPrefix = col.library ? (col.library.includes('Henry Luce') ? 'HL' : '') : '';
+                      const packetBarcodeText = formatPacketBarcode(col.library, col.barcode);
+                      const copyNumText = formatPacketCopyNum(col.copyNum);
                       return (
                         <Box key={i} sx={{ border: '1px solid #000', padding: '14px 16px', display: 'flex', flexDirection: 'column', boxSizing: 'border-box', overflow: 'hidden', position: 'relative' }}>
                           <Box sx={{ position: 'relative', textAlign: 'center', mb: 2 }}>
                             <Typography fontSize="10.5pt" fontWeight="bold">CENTRAL PHILIPPINE UNIVERSITY</Typography>
-                            {(col.isoCode && i === 0) && (
-                              <Typography fontSize="5.5pt" sx={{ position: 'absolute', top: 0, right: 0, textAlign: 'right', lineHeight: 1.2 }}>
-                                {col.isoCode.replace('REV.', '\nREV.').replace('April', '\nApril')}
-                              </Typography>
-                            )}
                           </Box>
                           <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1, mb: 1 }}>
-                            <Box sx={{ display: 'flex', gap: 2, alignItems: 'flex-end' }}>
-                              <Box sx={{ display: 'flex', alignItems: 'flex-end', flex: 1 }}>
-                                <Typography fontSize="9pt" fontWeight="bold" sx={{ whiteSpace: 'nowrap', mr: 0.75 }}>CALL No.</Typography>
-                                <Box sx={{ flexGrow: 1, borderBottom: '1px solid black', fontWeight: 'bold', fontSize: '9pt', pl: 0.5, minHeight: '18px' }}>
+                            <Box sx={{ display: 'flex', flexWrap: 'nowrap', gap: 1, alignItems: 'flex-end', width: '100%' }}>
+                              <Box sx={{ display: 'flex', alignItems: 'flex-end', flex: 1.35, minWidth: 0 }}>
+                                <Typography fontSize="8.5pt" fontWeight="bold" sx={{ whiteSpace: 'nowrap', mr: 0.5 }}>CALL No.</Typography>
+                                <Box sx={{ flexGrow: 1, minWidth: 0, borderBottom: '1px solid black', fontWeight: 'bold', fontSize: '8.5pt', pl: 0.5, minHeight: '18px', whiteSpace: 'nowrap' }}>
                                   {col.callNum}
                                 </Box>
                               </Box>
-                              <Box sx={{ display: 'flex', alignItems: 'flex-end', flex: 1 }}>
-                                <Typography fontSize="9pt" fontWeight="bold" sx={{ whiteSpace: 'nowrap', mr: 0.75 }}>ACC. No.</Typography>
-                                <Box sx={{ flexGrow: 1, borderBottom: '1px solid black', fontWeight: 'bold', fontSize: '9pt', pl: 0.5, minHeight: '18px' }}>
+                              <Box sx={{ display: 'flex', alignItems: 'flex-end', flex: 1, minWidth: 0 }}>
+                                <Typography fontSize="8.5pt" fontWeight="bold" sx={{ whiteSpace: 'nowrap', mr: 0.5 }}>ACC. No.</Typography>
+                                <Box sx={{ flexGrow: 1, minWidth: 0, borderBottom: '1px solid black', fontWeight: 'bold', fontSize: '8.5pt', pl: 0.5, minHeight: '18px', whiteSpace: 'nowrap' }}>
                                   {col.accession}
+                                </Box>
+                              </Box>
+                              <Box sx={{ display: 'flex', alignItems: 'flex-end', flex: '0 0 44px', minWidth: 0 }}>
+                                <Typography fontSize="8.5pt" fontWeight="bold" sx={{ whiteSpace: 'nowrap', mr: 0.5 }}>c.</Typography>
+                                <Box sx={{ flexGrow: 1, minWidth: 0, borderBottom: '1px solid black', fontWeight: 'bold', fontSize: '8.5pt', textAlign: 'center', minHeight: '18px', whiteSpace: 'nowrap' }}>
+                                  {copyNumText}
                                 </Box>
                               </Box>
                             </Box>
                           </Box>
-                           <Box sx={{ borderTop: '1px solid black', flexGrow: 1, mt: 1, mb: 0.5 }} />
+                          <Box sx={{ borderTop: '1px solid black', flexGrow: 1, mt: 1, mb: 0.5 }} />
                           <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-end', mt: 'auto' }}>
-                            <Typography fontSize="9pt" fontWeight="bold">{libPrefix}</Typography>
+                            <Typography fontSize="9pt" fontWeight="bold" sx={{ whiteSpace: 'nowrap' }}>{packetBarcodeText}</Typography>
                             {(col.isoCode && i === 0) && (
                               <Typography fontSize="5.5pt" sx={{ textAlign: 'right', lineHeight: 1.2 }}>
                                 {col.isoCode.replace('REV.', '\nREV.').replace('April', '\nApril')}

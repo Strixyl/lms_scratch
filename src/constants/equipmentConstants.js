@@ -9,6 +9,9 @@ export const THEME = {
 };
 
 // physical room and shelf locations
+export const DEFAULT_EQUIPMENT_LOCATION = 'Cyber Library';
+export const DEFAULT_SUPPLIES_LOCATION = 'Library Office';
+
 export const LOCATION_OPTIONS = [
   'Entrance', 'Reference', 'Circulation', 'Theology', 'Filipiniana',
   'Serials', 'Law', 'American Corner', 'Graduate Studies', 'Cyber Library',
@@ -49,7 +52,7 @@ export const emptyAssetForm = {
   brand: '',
   brandOption: '',
   quantity: '',
-  location: '',
+  location: DEFAULT_EQUIPMENT_LOCATION,
   specifications: '',
 };
 

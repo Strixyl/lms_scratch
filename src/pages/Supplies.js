@@ -17,7 +17,7 @@ import WarningAmberRoundedIcon from '@mui/icons-material/WarningAmberRounded';
 import CheckCircleOutlineRoundedIcon from '@mui/icons-material/CheckCircleOutlineRounded';
 import ErrorOutlineRoundedIcon from '@mui/icons-material/ErrorOutlineRounded';
 import { useNavigate } from 'react-router-dom';
-import { LOW_STOCK_THRESHOLD } from '../constants/equipmentConstants';
+import { DEFAULT_SUPPLIES_LOCATION, LOW_STOCK_THRESHOLD } from '../constants/equipmentConstants';
 import { getSupplies, getSupplyTransactions, disburseSupply } from '../api/suppliesApi';
 import {
   InventoryPageShell,
@@ -438,7 +438,7 @@ const Supplies = () => {
                         mt: 0.1,
                       }}
                     >
-                      Select an encoded supply item and record its release to a library section.
+                      Select an encoded supply item from {DEFAULT_SUPPLIES_LOCATION} and record its release to a library section.
                     </Typography>
                   </Box>
                   <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
@@ -637,11 +637,29 @@ const Supplies = () => {
                         xs: '1fr',
                         sm: 'repeat(2, 1fr)',
                         md: 'repeat(3, 1fr)',
-                        lg: '2.05fr 1.65fr 1.9fr 2.2fr 2.2fr',
                       },
                       alignItems: 'start',
                     }}
                   >
+                    <TextField
+                      fullWidth
+                      size="small"
+                      label="From Location"
+                      value={DEFAULT_SUPPLIES_LOCATION}
+                      InputProps={{ readOnly: true }}
+                      disabled
+                      sx={{
+                        ...inventoryFieldSx,
+                        '& .MuiOutlinedInput-root.Mui-disabled': {
+                          backgroundColor: INVENTORY_COLORS.surfaceMuted,
+                        },
+                        '& .MuiInputBase-input.Mui-disabled': {
+                          WebkitTextFillColor: INVENTORY_COLORS.textStrong,
+                          fontWeight: 500,
+                        },
+                      }}
+                    />
+
                     <TextField
                       fullWidth
                       size="small"
@@ -783,7 +801,7 @@ const Supplies = () => {
                 <HeroTableTitle
                   icon={LocalShippingOutlinedIcon}
                   title="Disbursed Items"
-                  subtitle="Complete log of office supply releases across library sections"
+                  subtitle={`Complete log of office supply releases from ${DEFAULT_SUPPLIES_LOCATION} across library sections`}
                   countLabel={`${filtered.length} ${filtered.length === 1 ? 'record' : 'records'}`}
                 />
 
