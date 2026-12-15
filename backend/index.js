@@ -942,6 +942,7 @@ app.post('/api/supplies', async (req, res) => {
       quantityChanged: qty,
       previousQuantity: 0,
       newQuantity: qty,
+      destinationSection: normLocation,
       createdBy: user,
     });
 
@@ -1054,12 +1055,10 @@ app.delete('/api/supplies/:id', async (req, res) => {
 app.post('/api/supplies/add-stock', async (req, res) => {
   const { supplyId, itemName, brand, location, quantity, user } = req.body;
   const qty = parseInt(quantity);
+  const targetLocation = (typeof location === 'string' && location.trim()) ? location.trim() : 'Library Office';
 
   if (Number.isNaN(qty) || qty < 1) {
     return res.status(400).json({ message: 'Quantity must be at least 1.' });
-  }
-  if (!location?.trim()) {
-    return res.status(400).json({ message: 'Location is required.' });
   }
 
   let transaction;
@@ -1104,7 +1103,7 @@ app.post('/api/supplies/add-stock', async (req, res) => {
     const existing = await new sql.Request(transaction)
       .input('ItemName', sql.NVarChar, normItemName)
       .input('Brand', sql.NVarChar, normBrand)
-      .input('Location', sql.NVarChar, location.trim())
+      .input('Location', sql.NVarChar, targetLocation)
       .input('Specifications', sql.NVarChar, normSpecs)
       .input('Unit', sql.NVarChar, normUnit)
       .query(`SELECT * FROM OfficeSupplies
@@ -1136,7 +1135,7 @@ app.post('/api/supplies/add-stock', async (req, res) => {
         .input('Brand', sql.NVarChar, normBrand)
         .input('Quantity', sql.Int, newQuantity)
         .input('Status', sql.NVarChar, deriveStatus(newQuantity))
-        .input('Location', sql.NVarChar, location.trim())
+        .input('Location', sql.NVarChar, targetLocation)
         .input('Specifications', sql.NVarChar, targetSpecifications)
         .input('Unit', sql.NVarChar, targetUnit)
         .query(`INSERT INTO OfficeSupplies
@@ -1152,6 +1151,7 @@ app.post('/api/supplies/add-stock', async (req, res) => {
       quantityChanged: qty,
       previousQuantity,
       newQuantity,
+      destinationSection: targetLocation,
       createdBy: user,
     });
 
@@ -1255,6 +1255,7 @@ app.post('/api/supplies/:id/add-stock', async (req, res) => {
       quantityChanged: qty,
       previousQuantity,
       newQuantity,
+      destinationSection: explicitLocation || (supply.Location && supply.Location.trim()) || 'Library Office',
       createdBy: user || null,
     });
 
@@ -1554,12 +1555,10 @@ app.get('/api/equipment/grouped', async (req, res) => {
 app.post('/api/equipment/add-stock', async (req, res) => {
   const { assetId, itemName, brand, location, quantity, user } = req.body;
   const qty = parseInt(quantity);
+  const targetLocation = (typeof location === 'string' && location.trim()) ? location.trim() : 'Cyber Library';
 
   if (Number.isNaN(qty) || qty < 1) {
     return res.status(400).json({ message: 'Quantity must be at least 1.' });
-  }
-  if (!location?.trim()) {
-    return res.status(400).json({ message: 'Location is required.' });
   }
 
   let transaction;
@@ -1602,7 +1601,7 @@ app.post('/api/equipment/add-stock', async (req, res) => {
     const existing = await new sql.Request(transaction)
       .input('ItemName', sql.NVarChar, normItemName)
       .input('Brand', sql.NVarChar, normBrand)
-      .input('Location', sql.NVarChar, location.trim())
+      .input('Location', sql.NVarChar, targetLocation)
       .input('Specifications', sql.NVarChar, normSpecs)
       .query(`SELECT * FROM LibraryEquipment
               WHERE ItemName = @ItemName AND ISNULL(Brand,'') = @Brand
@@ -1631,7 +1630,7 @@ app.post('/api/equipment/add-stock', async (req, res) => {
         .input('Brand', sql.NVarChar, normBrand)
         .input('Quantity', sql.Int, newQuantity)
         .input('Status', sql.NVarChar, deriveStatus(newQuantity))
-        .input('Location', sql.NVarChar, location.trim())
+        .input('Location', sql.NVarChar, targetLocation)
         .input('Specifications', sql.NVarChar, normSpecs)
         .query(`INSERT INTO LibraryEquipment
                 (ItemName, Brand, Quantity, Status, Location, Specifications, Condition)
@@ -1646,7 +1645,7 @@ app.post('/api/equipment/add-stock', async (req, res) => {
       quantityChanged: qty,
       previousQuantity,
       newQuantity,
-      destinationSection: location,
+      destinationSection: targetLocation,
       createdBy: user,
     });
 
@@ -1793,6 +1792,7 @@ app.post('/api/equipment', async (req, res) => {
     const normItemName = cleanTitleCase(itemName);
     const normBrand = cleanTitleCase(brand);
     const normSpecs = cleanTitleCase(specifications) || 'N/A';
+    const normLocation = (typeof location === 'string' && location.trim()) ? location.trim() : 'Cyber Library';
     const status = deriveStatus(qty);
 
     if (normBrand) {
@@ -1810,7 +1810,7 @@ app.post('/api/equipment', async (req, res) => {
     const existing = await pool.request()
       .input('ItemName', sql.NVarChar, normItemName)
       .input('Brand', sql.NVarChar, normBrand)
-      .input('Location', sql.NVarChar, (location || '').trim())
+      .input('Location', sql.NVarChar, normLocation)
       .input('Specifications', sql.NVarChar, normSpecs)
       .query(`SELECT * FROM LibraryEquipment
               WHERE ItemName = @ItemName
@@ -1840,6 +1840,7 @@ app.post('/api/equipment', async (req, res) => {
         quantityChanged: qty,
         previousQuantity: match.Quantity,
         newQuantity: newQty,
+        destinationSection: normLocation,
         createdBy: user,
       });
 
@@ -1852,7 +1853,7 @@ app.post('/api/equipment', async (req, res) => {
       .input('Quantity', sql.Int, qty)
       .input('Status', sql.NVarChar, status)
       .input('Condition', sql.NVarChar, '')
-      .input('Location', sql.NVarChar, (typeof location === 'string' && location.trim()) ? location.trim() : 'Cyber Library')
+      .input('Location', sql.NVarChar, normLocation)
       .input('Specifications', sql.NVarChar, normSpecs)
       .input('ControlNumber', sql.NVarChar, controlNumber.trim())
       .query(`INSERT INTO LibraryEquipment 
@@ -1869,6 +1870,7 @@ app.post('/api/equipment', async (req, res) => {
       quantityChanged: qty,
       previousQuantity: 0,
       newQuantity: qty,
+      destinationSection: normLocation,
       createdBy: user,
     });
 
@@ -1992,15 +1994,18 @@ app.post('/api/equipment/:id/add-stock', async (req, res) => {
     return res.status(400).json({ message: 'Additional quantity must be at least 1.' });
   }
 
-  let resolvedLocation = location;
+  let resolvedLocation = (typeof location === 'string' && location.trim()) ? location.trim() : '';
   if (!resolvedLocation) {
     try {
       const pool = await sql.connect(config);
       const row = await pool.request().input('Id', sql.Int, parseInt(id)).query('SELECT Location FROM LibraryEquipment WHERE Id = @Id');
-      if (row.recordset.length > 0) {
-        resolvedLocation = row.recordset[0].Location;
+      if (row.recordset.length > 0 && row.recordset[0].Location) {
+        resolvedLocation = row.recordset[0].Location.trim();
       }
     } catch (e) { }
+  }
+  if (!resolvedLocation) {
+    resolvedLocation = 'Cyber Library';
   }
 
   req.body.assetId = id;

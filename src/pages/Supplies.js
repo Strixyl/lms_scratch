@@ -637,29 +637,11 @@ const Supplies = () => {
                         xs: '1fr',
                         sm: 'repeat(2, 1fr)',
                         md: 'repeat(3, 1fr)',
+                        lg: '2.05fr 1.65fr 1.9fr 2.2fr 2.2fr',
                       },
                       alignItems: 'start',
                     }}
                   >
-                    <TextField
-                      fullWidth
-                      size="small"
-                      label="From Location"
-                      value={DEFAULT_SUPPLIES_LOCATION}
-                      InputProps={{ readOnly: true }}
-                      disabled
-                      sx={{
-                        ...inventoryFieldSx,
-                        '& .MuiOutlinedInput-root.Mui-disabled': {
-                          backgroundColor: INVENTORY_COLORS.surfaceMuted,
-                        },
-                        '& .MuiInputBase-input.Mui-disabled': {
-                          WebkitTextFillColor: INVENTORY_COLORS.textStrong,
-                          fontWeight: 500,
-                        },
-                      }}
-                    />
-
                     <TextField
                       fullWidth
                       size="small"

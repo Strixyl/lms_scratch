@@ -1413,49 +1413,6 @@ const EquipmentEncode = () => {
               }}
             />
           </Box>
-          {transferTarget?.location_balances?.length > 1 ? (
-            <TextField
-              fullWidth
-              size="small"
-              select
-              label="Source Location *"
-              value={transferSourceId}
-              onChange={(e) => { setTransferSourceId(e.target.value); setTransferError(''); }}
-              sx={{ ...inventoryFieldSx, mb: 2 }}
-            >
-              {transferTarget.location_balances.map((l) => (
-                <MenuItem key={l.Id} value={String(l.Id)} sx={inventoryMenuItemSx}>
-                  {l.LocationName}{' '}
-                  {l.SerialNumber && l.SerialNumber !== 'N/A' && l.SerialNumber !== 'None' ? `[S/N: ${l.SerialNumber}] ` : ''}
-                  ({l.Quantity} available)
-                </MenuItem>
-              ))}
-            </TextField>
-          ) : (
-            <TextField
-              fullWidth
-              size="small"
-              label="Source Location"
-              value={
-                transferTarget?.location_balances?.[0]
-                  ? `${transferTarget.location_balances[0].LocationName || DEFAULT_EQUIPMENT_LOCATION} (${transferTarget.location_balances[0].Quantity} available)`
-                  : DEFAULT_EQUIPMENT_LOCATION
-              }
-              InputProps={{ readOnly: true }}
-              disabled
-              sx={{
-                ...inventoryFieldSx,
-                mb: 2,
-                '& .MuiOutlinedInput-root.Mui-disabled': {
-                  backgroundColor: INVENTORY_COLORS.surfaceMuted,
-                },
-                '& .MuiInputBase-input.Mui-disabled': {
-                  WebkitTextFillColor: INVENTORY_COLORS.textStrong,
-                  fontWeight: 500,
-                },
-              }}
-            />
-          )}
           <TextField
             fullWidth
             size="small"
