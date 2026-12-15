@@ -860,7 +860,7 @@ export const ModernTablePagination = ({
   );
 };
 
-const SIDEBAR_GROUPS = [
+const SUPPLIES_SIDEBAR_GROUPS = [
   {
     heading: 'OFFICE SUPPLIES',
     items: [
@@ -868,6 +868,9 @@ const SIDEBAR_GROUPS = [
       { label: 'Supplies Encoding', path: '/supplies-encoding', icon: EditNoteOutlinedIcon },
     ],
   },
+];
+
+const EQUIPMENT_SIDEBAR_GROUPS = [
   {
     heading: 'LIBRARY EQUIPMENT',
     items: [
@@ -884,16 +887,33 @@ const SIDEBAR_GROUPS = [
   },
 ];
 
+const isSuppliesRoute = (pathname) => {
+  const path = (pathname || '').toLowerCase();
+  return (
+    path.startsWith('/supplies') ||
+    path.startsWith('/send-supply') ||
+    path.startsWith('/supply-transactions')
+  );
+};
+
 export const InventoryPageShell = ({
   title,
   userLabel,
   onLogout,
   actions,
   hideCanvas = false,
+  workspace,
   children,
 }) => {
   const location = useLocation();
   const navigate = useNavigate();
+
+  const resolvedWorkspace = workspace || (isSuppliesRoute(location.pathname) ? 'supplies' : 'equipment');
+  const isSuppliesWorkspace = resolvedWorkspace === 'supplies';
+  const sidebarGroups = isSuppliesWorkspace ? SUPPLIES_SIDEBAR_GROUPS : EQUIPMENT_SIDEBAR_GROUPS;
+  const workspaceBrandTitle = isSuppliesWorkspace ? 'HLL Supplies' : 'HLL Equipment';
+  const workspaceBrandSubtitle = isSuppliesWorkspace ? 'Library Office' : 'Cyber Library';
+  const WorkspaceIcon = isSuppliesWorkspace ? Inventory2OutlinedIcon : DevicesOutlinedIcon;
 
   const userInitial = (userLabel || 'U').trim().charAt(0).toUpperCase();
 
@@ -917,18 +937,18 @@ export const InventoryPageShell = ({
           alignItems: 'stretch',
         }}
       >
-        {/* Compact Left Navigation Rail (204px on lg+ to maximize table width) */}
+        {/* Left Navigation Rail (balanced workspace sidebar for Supplies / Equipment) */}
         <Box
           component="aside"
           sx={{
             display: { xs: 'none', lg: 'flex' },
             flexDirection: 'column',
-            width: 204,
+            width: { lg: 272, xl: 292 },
             flexShrink: 0,
             backgroundColor: INVENTORY_COLORS.sidebarBg,
             border: `1px solid ${INVENTORY_COLORS.border}`,
             borderRadius: '14px',
-            p: 1.25,
+            p: 2,
             boxSizing: 'border-box',
           }}
         >
@@ -936,18 +956,19 @@ export const InventoryPageShell = ({
             sx={{
               display: 'flex',
               alignItems: 'center',
-              gap: 1.15,
-              px: 0.75,
-              py: 1,
-              mb: 1.5,
+              gap: 1.5,
+              px: 1,
+              pt: 0.75,
+              pb: 1.75,
+              mb: 2.25,
               borderBottom: `1px solid ${INVENTORY_COLORS.border}`,
             }}
           >
             <Box
               sx={{
-                width: 30,
-                height: 30,
-                borderRadius: '8px',
+                width: 44,
+                height: 44,
+                borderRadius: '11px',
                 backgroundColor: INVENTORY_COLORS.primary,
                 color: '#FFFFFF',
                 display: 'flex',
@@ -956,53 +977,54 @@ export const InventoryPageShell = ({
                 flexShrink: 0,
               }}
             >
-              <Inventory2OutlinedIcon sx={{ fontSize: 16 }} />
+              <WorkspaceIcon sx={{ fontSize: 23 }} />
             </Box>
             <Box sx={{ minWidth: 0 }}>
               <Typography
                 sx={{
                   fontFamily: INVENTORY_FONT,
-                  fontSize: 13,
+                  fontSize: 17.5,
                   fontWeight: 700,
                   color: INVENTORY_COLORS.textStrong,
-                  lineHeight: 1.2,
+                  lineHeight: 1.25,
                   whiteSpace: 'nowrap',
                   overflow: 'hidden',
                   textOverflow: 'ellipsis',
                 }}
               >
-                HLL Inventory
+                {workspaceBrandTitle}
               </Typography>
               <Typography
                 sx={{
                   fontFamily: INVENTORY_FONT,
-                  fontSize: 10.5,
-                  color: INVENTORY_COLORS.textMuted,
-                  lineHeight: 1.2,
+                  fontSize: 13,
+                  fontWeight: 500,
+                  color: INVENTORY_COLORS.textSecondary,
+                  lineHeight: 1.25,
                 }}
               >
-                Asset Workspace
+                {workspaceBrandSubtitle}
               </Typography>
             </Box>
           </Box>
 
-          <Box sx={{ flex: 1, display: 'flex', flexDirection: 'column', gap: 1.75 }}>
-            {SIDEBAR_GROUPS.map((group) => (
+          <Box sx={{ flex: 1, display: 'flex', flexDirection: 'column', gap: 2.75 }}>
+            {sidebarGroups.map((group) => (
               <Box key={group.heading}>
                 <Typography
                   sx={{
                     fontFamily: INVENTORY_FONT,
-                    fontSize: 10,
-                    fontWeight: 600,
+                    fontSize: 12,
+                    fontWeight: 700,
                     letterSpacing: '0.07em',
                     color: INVENTORY_COLORS.textMuted,
-                    px: 1,
-                    mb: 0.65,
+                    px: 1.5,
+                    mb: 1,
                   }}
                 >
                   {group.heading}
                 </Typography>
-                <Box sx={{ display: 'flex', flexDirection: 'column', gap: 0.35 }}>
+                <Box sx={{ display: 'flex', flexDirection: 'column', gap: 0.9 }}>
                   {group.items.map((item) => {
                     const Icon = item.icon;
                     const active = location.pathname.toLowerCase() === item.path.toLowerCase();
@@ -1014,24 +1036,31 @@ export const InventoryPageShell = ({
                         startIcon={
                           <Icon
                             sx={{
-                              fontSize: '17px !important',
-                              color: active ? INVENTORY_COLORS.textStrong : INVENTORY_COLORS.textSecondary,
+                              fontSize: '22px !important',
+                              color: active ? INVENTORY_COLORS.accent : INVENTORY_COLORS.textSecondary,
                             }}
                           />
                         }
                         sx={{
                           justifyContent: 'flex-start',
                           fontFamily: INVENTORY_FONT,
-                          fontSize: 12.5,
-                          fontWeight: active ? 600 : 500,
+                          fontSize: 15.5,
+                          fontWeight: active ? 700 : 600,
                           textTransform: 'none',
-                          px: 1.1,
-                          py: 0.8,
-                          borderRadius: '8px',
+                          minHeight: 48,
+                          px: 1.75,
+                          py: 1.35,
+                          borderRadius: '11px',
                           color: active ? INVENTORY_COLORS.textStrong : INVENTORY_COLORS.textBody,
                           backgroundColor: active ? INVENTORY_COLORS.surface : 'transparent',
-                          border: active ? `1px solid ${INVENTORY_COLORS.border}` : '1px solid transparent',
-                          boxShadow: active ? '0 1px 2px rgba(16, 24, 40, 0.05)' : 'none',
+                          border: active ? `1px solid ${INVENTORY_COLORS.borderStrong}` : '1px solid transparent',
+                          boxShadow: active
+                            ? `inset 3.5px 0 0 ${INVENTORY_COLORS.accent}, 0 2px 6px rgba(16, 24, 40, 0.06)`
+                            : 'none',
+                          '& .MuiButton-startIcon': {
+                            mr: 1.5,
+                            ml: 0,
+                          },
                           '&:hover': {
                             backgroundColor: active ? INVENTORY_COLORS.surface : '#F1F3F5',
                           },
@@ -1049,8 +1078,8 @@ export const InventoryPageShell = ({
           {userLabel && (
             <Box
               sx={{
-                mt: 2,
-                pt: 1.25,
+                mt: 2.75,
+                pt: 1.75,
                 borderTop: `1px solid ${INVENTORY_COLORS.border}`,
               }}
             >
@@ -1059,19 +1088,19 @@ export const InventoryPageShell = ({
                   display: 'flex',
                   alignItems: 'center',
                   justifyContent: 'space-between',
-                  gap: 0.75,
-                  p: 0.9,
-                  borderRadius: '10px',
+                  gap: 1.15,
+                  p: 1.4,
+                  borderRadius: '12px',
                   backgroundColor: INVENTORY_COLORS.surface,
                   border: `1px solid ${INVENTORY_COLORS.border}`,
                 }}
               >
-                <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.9, minWidth: 0 }}>
+                <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.25, minWidth: 0 }}>
                   <Avatar
                     sx={{
-                      width: 26,
-                      height: 26,
-                      fontSize: 11.5,
+                      width: 38,
+                      height: 38,
+                      fontSize: 15,
                       fontWeight: 700,
                       fontFamily: INVENTORY_FONT,
                       backgroundColor: INVENTORY_COLORS.accentTint,
@@ -1085,10 +1114,10 @@ export const InventoryPageShell = ({
                     <Typography
                       sx={{
                         fontFamily: INVENTORY_FONT,
-                        fontSize: 12,
+                        fontSize: 15,
                         fontWeight: 600,
                         color: INVENTORY_COLORS.textStrong,
-                        lineHeight: 1.2,
+                        lineHeight: 1.25,
                         whiteSpace: 'nowrap',
                         overflow: 'hidden',
                         textOverflow: 'ellipsis',
@@ -1099,9 +1128,9 @@ export const InventoryPageShell = ({
                     <Typography
                       sx={{
                         fontFamily: INVENTORY_FONT,
-                        fontSize: 10.5,
+                        fontSize: 12.5,
                         color: INVENTORY_COLORS.textMuted,
-                        lineHeight: 1.2,
+                        lineHeight: 1.25,
                       }}
                     >
                       Signed in
@@ -1122,7 +1151,7 @@ export const InventoryPageShell = ({
                         },
                       }}
                     >
-                      <LogoutIcon sx={{ fontSize: 15 }} />
+                      <LogoutIcon sx={{ fontSize: 20 }} />
                     </IconButton>
                   </Tooltip>
                 )}
