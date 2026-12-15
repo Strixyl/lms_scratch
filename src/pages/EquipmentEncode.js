@@ -23,7 +23,7 @@ import TuneOutlinedIcon from '@mui/icons-material/TuneOutlined';
 import DevicesOutlinedIcon from '@mui/icons-material/DevicesOutlined';
 import { useNavigate } from 'react-router-dom';
 import {
-  LOCATION_OPTIONS, emptyAssetForm, getStockStatus,
+  DEFAULT_EQUIPMENT_LOCATION, LOCATION_OPTIONS, emptyAssetForm, getStockStatus,
 } from '../constants/equipmentConstants';
 import {
   getAssets, createAsset, updateAsset, deleteAsset, addStock, transferAsset,
@@ -97,7 +97,6 @@ const EquipmentEncode = () => {
   const [stockTarget, setStockTarget] = useState(null);
   const [stockAmount, setStockAmount] = useState('');
   const [stockError, setStockError] = useState('');
-  const [stockLocation, setStockLocation] = useState('');
 
   // ---- transfer modal ----
   const [transferDialogOpen, setTransferDialogOpen] = useState(false);
@@ -309,7 +308,7 @@ const EquipmentEncode = () => {
         brand: brandName,
         quantity,
         status: getStockStatus(quantity),
-        location: formData.location,
+        location: DEFAULT_EQUIPMENT_LOCATION,
         specifications: formData.specifications.trim(),
         controlNumber: formData.controlNumber.trim(),
         user: loggedInUser,
@@ -345,7 +344,7 @@ const EquipmentEncode = () => {
       brand: item.Brand || '',
       brandOption: existingBrand ? item.Brand : NEW_BRAND_VALUE,
       quantity: item.Quantity ?? '',
-      location: item.Location || '',
+      location: item.Location || DEFAULT_EQUIPMENT_LOCATION,
       specifications: item.Specifications === 'N/A' ? '' : item.Specifications || '',
       controlNumber: item.ControlNumber || '',
     });
@@ -367,7 +366,7 @@ const EquipmentEncode = () => {
         brand: editForm.brand.trim(),
         quantity,
         status: getStockStatus(quantity),
-        location: editForm.location,
+        location: editForm.location || DEFAULT_EQUIPMENT_LOCATION,
         specifications: editForm.specifications.trim(),
         controlNumber: editForm.controlNumber.trim(),
         user: loggedInUser,
@@ -406,7 +405,6 @@ const EquipmentEncode = () => {
   // ---------------- add stock ----------------
   const handleOpenStock = (profile) => {
     setStockTarget(profile);
-    setStockLocation('');
     setStockAmount('');
     setStockError('');
     setStockDialogOpen(true);
@@ -414,24 +412,23 @@ const EquipmentEncode = () => {
 
   const handleConfirmStock = async () => {
     const qty = Number(stockAmount);
-    if (!stockLocation) return setStockError('Select a location.');
     if (!stockAmount || Number.isNaN(qty) || qty < 1) {
       return setStockError('Additional quantity must be at least 1.');
     }
     try {
-      const existingLoc = stockTarget.location_balances.find((l) => l.LocationName === stockLocation);
+      const existingLoc = stockTarget.location_balances.find((l) => l.LocationName === DEFAULT_EQUIPMENT_LOCATION);
       const assetId = existingLoc ? existingLoc.Id : (stockTarget.location_balances[0]?.Id || null);
       await addStock({
         assetId,
         itemName: stockTarget.ItemName,
         brand: stockTarget.Brand,
         serialNumber: stockTarget.SerialNumber || '',
-        location: stockLocation,
+        location: DEFAULT_EQUIPMENT_LOCATION,
         specifications: stockTarget.location_balances[0]?.Specifications || '',
         quantity: qty,
         user: loggedInUser,
       });
-      setSnackbar({ open: true, message: `Added ${qty} to ${stockLocation}.`, severity: 'success' });
+      setSnackbar({ open: true, message: `Added ${qty} to ${DEFAULT_EQUIPMENT_LOCATION}.`, severity: 'success' });
       setStockDialogOpen(false);
       fetchItems();
       fetchSummary();
@@ -443,7 +440,10 @@ const EquipmentEncode = () => {
   // ---------------- transfer ----------------
   const handleOpenTransfer = (profile, sourceLocationId = '') => {
     setTransferTarget(profile);
-    const resolvedId = sourceLocationId || (profile.location_balances[0]?.Id || '');
+    const defaultLoc = profile.location_balances.find(
+      (l) => (l.LocationName || '').trim().toLowerCase() === DEFAULT_EQUIPMENT_LOCATION.toLowerCase()
+    );
+    const resolvedId = sourceLocationId || (defaultLoc?.Id || profile.location_balances[0]?.Id || '');
     setTransferSourceId(resolvedId);
     setTransferDestLocation('');
     setTransferAmount('');
@@ -719,26 +719,26 @@ const EquipmentEncode = () => {
         sx={inventoryFieldSx}
       />
 
-      {/* Row 2, Col 2: Location */}
+      {/* Row 2, Col 2: Location (fixed to Cyber Library, no selection) */}
       <TextField
         fullWidth
         size="small"
-        select
         label="Location"
         name="location"
-        value={data.location}
-        onChange={handler}
-        sx={inventoryFieldSx}
-      >
-        <MenuItem value="" sx={inventoryMenuItemSx}>
-          Select location
-        </MenuItem>
-        {LOCATION_OPTIONS.map((l) => (
-          <MenuItem key={l} value={l} sx={inventoryMenuItemSx}>
-            {l}
-          </MenuItem>
-        ))}
-      </TextField>
+        value={data.location || DEFAULT_EQUIPMENT_LOCATION}
+        InputProps={{ readOnly: true }}
+        disabled
+        sx={{
+          ...inventoryFieldSx,
+          '& .MuiOutlinedInput-root.Mui-disabled': {
+            backgroundColor: INVENTORY_COLORS.surfaceMuted,
+          },
+          '& .MuiInputBase-input.Mui-disabled': {
+            WebkitTextFillColor: INVENTORY_COLORS.textStrong,
+            fontWeight: 500,
+          },
+        }}
+      />
 
       {/* Row 2, Col 3: Specifications * */}
       <TextField
@@ -876,7 +876,7 @@ const EquipmentEncode = () => {
                           mt: 0.1,
                         }}
                       >
-                        Register library equipment with its control number, stock count, location, and specifications.
+                        Register library equipment from {DEFAULT_EQUIPMENT_LOCATION} with its control number, stock count, and specifications.
                       </Typography>
                     </Box>
                     <IconButton
@@ -933,7 +933,7 @@ const EquipmentEncode = () => {
                   <HeroTableTitle
                     icon={DevicesOutlinedIcon}
                     title="Release Records"
-                    subtitle="Equipment transfers and release logs across library sections"
+                    subtitle={`Equipment transfers and release logs from ${DEFAULT_EQUIPMENT_LOCATION} across library sections`}
                     countLabel={
                       hasActiveFilters
                         ? `${filteredReleaseRecords.length} of ${releaseRecords.length} records`
@@ -1327,18 +1327,22 @@ const EquipmentEncode = () => {
           <TextField
             fullWidth
             size="small"
-            select
-            label="Location *"
-            value={stockLocation}
-            onChange={(e) => { setStockLocation(e.target.value); setStockError(''); }}
-            sx={{ ...inventoryFieldSx, mb: 2 }}
-          >
-            {LOCATION_OPTIONS.map((l) => (
-              <MenuItem key={l} value={l} sx={inventoryMenuItemSx}>
-                {l}
-              </MenuItem>
-            ))}
-          </TextField>
+            label="Location"
+            value={DEFAULT_EQUIPMENT_LOCATION}
+            InputProps={{ readOnly: true }}
+            disabled
+            sx={{
+              ...inventoryFieldSx,
+              mb: 2,
+              '& .MuiOutlinedInput-root.Mui-disabled': {
+                backgroundColor: INVENTORY_COLORS.surfaceMuted,
+              },
+              '& .MuiInputBase-input.Mui-disabled': {
+                WebkitTextFillColor: INVENTORY_COLORS.textStrong,
+                fontWeight: 500,
+              },
+            }}
+          />
           <TextField
             fullWidth
             size="small"
@@ -1409,23 +1413,49 @@ const EquipmentEncode = () => {
               }}
             />
           </Box>
-          <TextField
-            fullWidth
-            size="small"
-            select
-            label="Source Location *"
-            value={transferSourceId}
-            onChange={(e) => { setTransferSourceId(e.target.value); setTransferError(''); }}
-            sx={{ ...inventoryFieldSx, mb: 2 }}
-          >
-            {transferTarget?.location_balances.map((l) => (
-              <MenuItem key={l.Id} value={String(l.Id)} sx={inventoryMenuItemSx}>
-                {l.LocationName}{' '}
-                {l.SerialNumber && l.SerialNumber !== 'N/A' && l.SerialNumber !== 'None' ? `[S/N: ${l.SerialNumber}] ` : ''}
-                ({l.Quantity} available)
-              </MenuItem>
-            ))}
-          </TextField>
+          {transferTarget?.location_balances?.length > 1 ? (
+            <TextField
+              fullWidth
+              size="small"
+              select
+              label="Source Location *"
+              value={transferSourceId}
+              onChange={(e) => { setTransferSourceId(e.target.value); setTransferError(''); }}
+              sx={{ ...inventoryFieldSx, mb: 2 }}
+            >
+              {transferTarget.location_balances.map((l) => (
+                <MenuItem key={l.Id} value={String(l.Id)} sx={inventoryMenuItemSx}>
+                  {l.LocationName}{' '}
+                  {l.SerialNumber && l.SerialNumber !== 'N/A' && l.SerialNumber !== 'None' ? `[S/N: ${l.SerialNumber}] ` : ''}
+                  ({l.Quantity} available)
+                </MenuItem>
+              ))}
+            </TextField>
+          ) : (
+            <TextField
+              fullWidth
+              size="small"
+              label="Source Location"
+              value={
+                transferTarget?.location_balances?.[0]
+                  ? `${transferTarget.location_balances[0].LocationName || DEFAULT_EQUIPMENT_LOCATION} (${transferTarget.location_balances[0].Quantity} available)`
+                  : DEFAULT_EQUIPMENT_LOCATION
+              }
+              InputProps={{ readOnly: true }}
+              disabled
+              sx={{
+                ...inventoryFieldSx,
+                mb: 2,
+                '& .MuiOutlinedInput-root.Mui-disabled': {
+                  backgroundColor: INVENTORY_COLORS.surfaceMuted,
+                },
+                '& .MuiInputBase-input.Mui-disabled': {
+                  WebkitTextFillColor: INVENTORY_COLORS.textStrong,
+                  fontWeight: 500,
+                },
+              }}
+            />
+          )}
           <TextField
             fullWidth
             size="small"
@@ -1504,7 +1534,15 @@ const EquipmentEncode = () => {
             select
             label="Select Item *"
             value={manageProfileKey}
-            onChange={(e) => { setManageProfileKey(e.target.value); setManageLocationId(''); }}
+            onChange={(e) => {
+              const key = e.target.value;
+              setManageProfileKey(key);
+              const picked = items.find((i) => i.ProfileKey === key);
+              const defaultLoc = picked?.location_balances?.find(
+                (l) => (l.LocationName || '').trim().toLowerCase() === DEFAULT_EQUIPMENT_LOCATION.toLowerCase()
+              ) || picked?.location_balances?.[0];
+              setManageLocationId(defaultLoc ? String(defaultLoc.Id) : '');
+            }}
             sx={{ ...inventoryFieldSx, mb: 2 }}
           >
             <MenuItem value="" disabled sx={inventoryMenuItemSx}>

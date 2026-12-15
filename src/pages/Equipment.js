@@ -12,6 +12,7 @@ import AddIcon from '@mui/icons-material/Add';
 import AssignmentOutlinedIcon from '@mui/icons-material/AssignmentOutlined';
 import { useNavigate } from 'react-router-dom';
 import { getTransactions } from '../api/equipmentApi';
+import { DEFAULT_EQUIPMENT_LOCATION } from '../constants/equipmentConstants';
 import {
   InventoryPageShell,
   InventoryKpiStrip,
@@ -199,7 +200,7 @@ const Equipment = () => {
                 <HeroTableTitle
                   icon={AssignmentOutlinedIcon}
                   title="Records of Acquisition"
-                  subtitle="Equipment releases, control numbers, and destination tracking"
+                  subtitle={`Equipment releases from ${DEFAULT_EQUIPMENT_LOCATION}, control numbers, and destination tracking`}
                   countLabel={
                     hasActiveFilters
                       ? `${filtered.length} of ${records.length} records`

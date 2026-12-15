@@ -876,7 +876,7 @@ app.get('/api/supplies/grouped', async (req, res) => {
 
 // ✅ UPDATED: Generates ItemCode (SKU) and checks for duplicates
 app.post('/api/supplies', async (req, res) => {
-  const { itemName, brand, quantity, specifications, user, unit } = req.body;
+  const { itemName, brand, quantity, location, specifications, user, unit } = req.body;
   const qty = parseInt(quantity);
   if (!itemName || !itemName.trim()) {
     return res.status(400).json({ message: 'Item name is required.' });
@@ -894,6 +894,7 @@ app.post('/api/supplies', async (req, res) => {
     const normBrand = cleanTitleCase(brand);
     const normSpecs = cleanTitleCase(specifications) || 'N/A';
     const normUnit = (unit || 'Pieces').trim();
+    const normLocation = (typeof location === 'string' && location.trim()) ? location.trim() : 'Library Office';
     const status = deriveStatus(qty);
 
     if (normBrand) {
@@ -925,12 +926,13 @@ app.post('/api/supplies', async (req, res) => {
       .input('Brand', sql.NVarChar, normBrand)
       .input('Quantity', sql.Int, qty)
       .input('Status', sql.NVarChar, status)
+      .input('Location', sql.NVarChar, normLocation)
       .input('Specifications', sql.NVarChar, normSpecs)
       .input('Unit', sql.NVarChar, normUnit)
       .query(`INSERT INTO OfficeSupplies
-        (ItemCode, ItemName, Brand, Quantity, Status, Specifications, Unit)
+        (ItemCode, ItemName, Brand, Quantity, Status, Location, Specifications, Unit)
         OUTPUT INSERTED.Id
-        VALUES (@ItemCode, @ItemName, @Brand, @Quantity, @Status, @Specifications, @Unit)`);
+        VALUES (@ItemCode, @ItemName, @Brand, @Quantity, @Status, @Location, @Specifications, @Unit)`);
 
     const newId = insertResult.recordset[0].Id;
 
@@ -989,7 +991,7 @@ app.put('/api/supplies/:id', async (req, res) => {
       .input('Brand', sql.NVarChar, normBrand)
       .input('Quantity', sql.Int, qty)
       .input('Status', sql.NVarChar, status)
-      .input('Location', sql.NVarChar, location || '')
+      .input('Location', sql.NVarChar, (typeof location === 'string' && location.trim()) ? location.trim() : 'Library Office')
       .input('Specifications', sql.NVarChar, specifications || '')
       .input('Unit', sql.NVarChar, unit || 'Pieces')
       .input('UpdatedAt', sql.DateTime, new Date())
@@ -1850,7 +1852,7 @@ app.post('/api/equipment', async (req, res) => {
       .input('Quantity', sql.Int, qty)
       .input('Status', sql.NVarChar, status)
       .input('Condition', sql.NVarChar, '')
-      .input('Location', sql.NVarChar, location || '')
+      .input('Location', sql.NVarChar, (typeof location === 'string' && location.trim()) ? location.trim() : 'Cyber Library')
       .input('Specifications', sql.NVarChar, normSpecs)
       .input('ControlNumber', sql.NVarChar, controlNumber.trim())
       .query(`INSERT INTO LibraryEquipment 
@@ -1921,7 +1923,7 @@ app.put('/api/equipment/:id', async (req, res) => {
       .input('Quantity', sql.Int, qty)
       .input('Status', sql.NVarChar, status)
       .input('Condition', sql.NVarChar, '')
-      .input('Location', sql.NVarChar, location || '')
+      .input('Location', sql.NVarChar, (typeof location === 'string' && location.trim()) ? location.trim() : 'Cyber Library')
       .input('Specifications', sql.NVarChar, specifications || '')
       .input('ControlNumber', sql.NVarChar, controlNumber.trim())
       .input('UpdatedAt', sql.DateTime, new Date())

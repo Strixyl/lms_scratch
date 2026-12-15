@@ -20,7 +20,7 @@ import LogoutIcon from '@mui/icons-material/Logout';
 import LocalShippingOutlinedIcon from '@mui/icons-material/LocalShippingOutlined';
 import Inventory2OutlinedIcon from '@mui/icons-material/Inventory2Outlined';
 import { useNavigate } from 'react-router-dom';
-import { LOW_STOCK_THRESHOLD, getStockStatus } from '../constants/equipmentConstants';
+import { DEFAULT_SUPPLIES_LOCATION, LOW_STOCK_THRESHOLD, getStockStatus } from '../constants/equipmentConstants';
 import {
   getSupplies, createSupply, updateSupply, deleteSupply, addStock,
   getBrands, createBrand, getSuppliesItemNames,
@@ -55,6 +55,7 @@ const emptySupplyForm = {
   brand: '',
   brandOption: '',
   quantity: '',
+  location: DEFAULT_SUPPLIES_LOCATION,
   unit: 'Pieces',
   specifications: '',
 };
@@ -241,6 +242,7 @@ const SuppliesEncode = () => {
         brand: brandName,
         quantity: Number(formData.quantity),
         status: getStockStatus(Number(formData.quantity)),
+        location: DEFAULT_SUPPLIES_LOCATION,
         specifications: formData.specifications.trim() || 'N/A',
         unit: formData.unit,
         user: loggedInUser,
@@ -273,6 +275,7 @@ const SuppliesEncode = () => {
       brand: item.Brand || '',
       brandOption: existingBrand ? item.Brand : NEW_BRAND_VALUE,
       quantity: item.Quantity ?? '',
+      location: item.Location || DEFAULT_SUPPLIES_LOCATION,
       unit: item.Unit || 'Pieces',
       specifications: item.Specifications === 'N/A' ? '' : item.Specifications || '',
     });
@@ -293,6 +296,7 @@ const SuppliesEncode = () => {
         brand: editForm.brand.trim(),
         quantity: Number(editForm.quantity),
         status: getStockStatus(Number(editForm.quantity)),
+        location: editForm.location || DEFAULT_SUPPLIES_LOCATION,
         specifications: editForm.specifications.trim() || 'N/A',
         unit: editForm.unit,
         user: loggedInUser,
@@ -595,21 +599,40 @@ const SuppliesEncode = () => {
         sx={inventoryFieldSx}
       />
 
-      {/* Row 2, Col 2-3 (spans 2 columns on md+): Specifications * */}
-      <Box sx={{ gridColumn: { xs: 'span 1', sm: 'span 2', md: 'span 2' } }}>
-        <TextField
-          fullWidth
-          size="small"
-          label="Specifications *"
-          name="specifications"
-          value={data.specifications}
-          onChange={handler}
-          error={!!errors.specifications}
-          helperText={errors.specifications}
-          placeholder="e.g., Size: A4, 80gsm"
-          sx={inventoryFieldSx}
-        />
-      </Box>
+      {/* Row 2, Col 2: Location (fixed to Library Office, no selection) */}
+      <TextField
+        fullWidth
+        size="small"
+        label="Location"
+        name="location"
+        value={data.location || DEFAULT_SUPPLIES_LOCATION}
+        InputProps={{ readOnly: true }}
+        disabled
+        sx={{
+          ...inventoryFieldSx,
+          '& .MuiOutlinedInput-root.Mui-disabled': {
+            backgroundColor: INVENTORY_COLORS.surfaceMuted,
+          },
+          '& .MuiInputBase-input.Mui-disabled': {
+            WebkitTextFillColor: INVENTORY_COLORS.textStrong,
+            fontWeight: 500,
+          },
+        }}
+      />
+
+      {/* Row 2, Col 3: Specifications * */}
+      <TextField
+        fullWidth
+        size="small"
+        label="Specifications *"
+        name="specifications"
+        value={data.specifications}
+        onChange={handler}
+        error={!!errors.specifications}
+        helperText={errors.specifications}
+        placeholder="e.g., Size: A4, 80gsm"
+        sx={inventoryFieldSx}
+      />
     </Box>
   );
 
@@ -715,7 +738,7 @@ const SuppliesEncode = () => {
                           mt: 0.1,
                         }}
                       >
-                        Register a new office supply item or add a variant with brand and specifications.
+                        Register a new office supply item from {DEFAULT_SUPPLIES_LOCATION} or add a variant with brand and specifications.
                       </Typography>
                     </Box>
                     <IconButton
@@ -772,7 +795,7 @@ const SuppliesEncode = () => {
                   <HeroTableTitle
                     icon={Inventory2OutlinedIcon}
                     title="Encoded Records"
-                    subtitle="Expand any item to inspect variants, SKU codes, and live stock balances"
+                    subtitle={`Office supplies stocked in ${DEFAULT_SUPPLIES_LOCATION} — expand any item to inspect variants, SKU codes, and live stock balances`}
                     countLabel={`${filteredGroups.length} ${filteredGroups.length === 1 ? 'item' : 'items'} · ${items.length} ${items.length === 1 ? 'variant' : 'variants'}`}
                   />
 
@@ -1258,6 +1281,26 @@ const SuppliesEncode = () => {
                     </Box>
                   </Typography>
                 </Box>
+
+                <TextField
+                  fullWidth
+                  size="small"
+                  label="Location"
+                  value={DEFAULT_SUPPLIES_LOCATION}
+                  InputProps={{ readOnly: true }}
+                  disabled
+                  sx={{
+                    ...inventoryFieldSx,
+                    mb: 2,
+                    '& .MuiOutlinedInput-root.Mui-disabled': {
+                      backgroundColor: INVENTORY_COLORS.surfaceMuted,
+                    },
+                    '& .MuiInputBase-input.Mui-disabled': {
+                      WebkitTextFillColor: INVENTORY_COLORS.textStrong,
+                      fontWeight: 500,
+                    },
+                  }}
+                />
 
                 <TextField
                   fullWidth
