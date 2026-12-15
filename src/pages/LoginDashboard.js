@@ -3028,17 +3028,17 @@ const LoginDashboard = () => {
                                       <TableCell sx={{ py: 1.1, px: 1.4, borderBottom: '1px solid #f1f5f9' }}>
                                         {isMale ? (
                                           <Chip
-                                            icon={<MaleIcon sx={{ fontSize: '15px !important', color: '#0284c7 !important' }} />}
+                                            icon={<MaleIcon sx={{ fontSize: '15px !important', color: '#16324f !important' }} />}
                                             label="Male"
                                             size="small"
-                                            sx={{ fontFamily: T.font.family, fontWeight: 700, fontSize: 11, bgcolor: '#f0f9ff', color: '#0369a1', border: '1px solid #bae6fd', height: 22, borderRadius: '9999px' }}
+                                            sx={{ fontFamily: T.font.family, fontWeight: 700, fontSize: 11, bgcolor: '#edf4fa', color: '#16324f', border: '1px solid #cbdbe9', height: 22, borderRadius: '9999px' }}
                                           />
                                         ) : isFemale ? (
                                           <Chip
-                                            icon={<FemaleIcon sx={{ fontSize: '15px !important', color: '#ec4899 !important' }} />}
+                                            icon={<FemaleIcon sx={{ fontSize: '15px !important', color: '#16324f !important' }} />}
                                             label="Female"
                                             size="small"
-                                            sx={{ fontFamily: T.font.family, fontWeight: 700, fontSize: 11, bgcolor: '#fdf2f8', color: '#be185d', border: '1px solid #fbcfe8', height: 22, borderRadius: '9999px' }}
+                                            sx={{ fontFamily: T.font.family, fontWeight: 700, fontSize: 11, bgcolor: '#edf4fa', color: '#16324f', border: '1px solid #cbdbe9', height: 22, borderRadius: '9999px' }}
                                           />
                                         ) : (
                                           <Typography sx={{ fontFamily: T.font.family, fontSize: 12, color: '#94a3b8' }}>
@@ -3052,9 +3052,9 @@ const LoginDashboard = () => {
                                           size="small"
                                           onClick={() => openDeleteSingleDialog(row)}
                                           sx={{
-                                            color: '#dc2626',
+                                            color: '#16324f',
                                             p: 0.4,
-                                            '&:hover': { color: '#b91c1c', bgcolor: '#fef2f2' }
+                                            '&:hover': { color: '#0f243a', bgcolor: '#edf4fa' }
                                           }}
                                         >
                                           <DeleteOutlineIcon fontSize="small" />
@@ -3183,33 +3183,33 @@ const LoginDashboard = () => {
                             {/* male visitors */}
                             <Box sx={{
                               display: 'flex', justifyContent: 'space-between', alignItems: 'center',
-                              p: 1.8, borderRadius: 2.5, bgcolor: '#f0f9ff',
-                              border: '1.5px solid #bae6fd', borderTop: '3.5px solid #0284c7',
-                              transition: 'all 0.2s ease', '&:hover': { transform: 'translateY(-2px)', boxShadow: '0 4px 12px rgba(2, 132, 199, 0.15)' }
+                              p: 1.8, borderRadius: 2.5, bgcolor: '#edf4fa',
+                              border: '1.5px solid #cbdbe9', borderTop: '3.5px solid #16324f',
+                              transition: 'all 0.2s ease', '&:hover': { transform: 'translateY(-2px)', boxShadow: '0 4px 12px rgba(22, 50, 79, 0.14)' }
                             }}>
                               <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.2 }}>
-                                <Box sx={{ bgcolor: '#ffffff', color: '#0284c7', p: 0.5, borderRadius: '8px', display: 'flex', alignItems: 'center', justifyContent: 'center', border: '1px solid #bae6fd' }}>
-                                  <MaleIcon sx={{ fontSize: 20, color: '#0284c7' }} />
+                                <Box sx={{ bgcolor: '#ffffff', color: '#16324f', p: 0.5, borderRadius: '8px', display: 'flex', alignItems: 'center', justifyContent: 'center', border: '1px solid #cbdbe9' }}>
+                                  <MaleIcon sx={{ fontSize: 20, color: '#16324f' }} />
                                 </Box>
-                                <Typography sx={{ fontFamily: T.font.family, fontSize: 13.5, fontWeight: 700, color: '#0369a1' }}>Male Visitors</Typography>
+                                <Typography sx={{ fontFamily: T.font.family, fontSize: 13.5, fontWeight: 700, color: '#16324f' }}>Male Visitors</Typography>
                               </Box>
-                              <Typography sx={{ fontFamily: T.font.family, fontSize: 18, fontWeight: 900, color: '#0284c7' }}>{genderCounts.Male}</Typography>
+                              <Typography sx={{ fontFamily: T.font.family, fontSize: 18, fontWeight: 900, color: '#16324f' }}>{genderCounts.Male}</Typography>
                             </Box>
 
                             {/* female visitors */}
                             <Box sx={{
                               display: 'flex', justifyContent: 'space-between', alignItems: 'center',
-                              p: 1.8, borderRadius: 2.5, bgcolor: '#fdf2f8',
-                              border: '1.5px solid #fbcfe8', borderTop: '3.5px solid #ec4899',
-                              transition: 'all 0.2s ease', '&:hover': { transform: 'translateY(-2px)', boxShadow: '0 4px 12px rgba(236, 72, 153, 0.15)' }
+                              p: 1.8, borderRadius: 2.5, bgcolor: '#edf4fa',
+                              border: '1.5px solid #cbdbe9', borderTop: '3.5px solid #16324f',
+                              transition: 'all 0.2s ease', '&:hover': { transform: 'translateY(-2px)', boxShadow: '0 4px 12px rgba(22, 50, 79, 0.14)' }
                             }}>
                               <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.2 }}>
-                                <Box sx={{ bgcolor: '#ffffff', color: '#ec4899', p: 0.5, borderRadius: '8px', display: 'flex', alignItems: 'center', justifyContent: 'center', border: '1px solid #fbcfe8' }}>
-                                  <FemaleIcon sx={{ fontSize: 20, color: '#ec4899' }} />
+                                <Box sx={{ bgcolor: '#ffffff', color: '#16324f', p: 0.5, borderRadius: '8px', display: 'flex', alignItems: 'center', justifyContent: 'center', border: '1px solid #cbdbe9' }}>
+                                  <FemaleIcon sx={{ fontSize: 20, color: '#16324f' }} />
                                 </Box>
-                                <Typography sx={{ fontFamily: T.font.family, fontSize: 13.5, fontWeight: 700, color: '#be185d' }}>Female Visitors</Typography>
+                                <Typography sx={{ fontFamily: T.font.family, fontSize: 13.5, fontWeight: 700, color: '#16324f' }}>Female Visitors</Typography>
                               </Box>
-                              <Typography sx={{ fontFamily: T.font.family, fontSize: 18, fontWeight: 900, color: '#ec4899' }}>{genderCounts.Female}</Typography>
+                              <Typography sx={{ fontFamily: T.font.family, fontSize: 18, fontWeight: 900, color: '#16324f' }}>{genderCounts.Female}</Typography>
                             </Box>
                           </Box>
                         </Box>
