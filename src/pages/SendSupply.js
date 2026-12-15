@@ -7,7 +7,7 @@ import {
 } from '@mui/material';
 import { useNavigate } from 'react-router-dom';
 
-import { THEME, LOCATION_OPTIONS } from '../constants/equipmentConstants';
+import { DEFAULT_SUPPLIES_LOCATION, THEME, LOCATION_OPTIONS } from '../constants/equipmentConstants';
 import { getSupplies, transferSupply } from '../api/suppliesApi';
 
 const font = THEME.font;
@@ -43,13 +43,17 @@ const SendSupply = () => {
     }
   };
 
-  const selectedSupply = items
-    .flatMap((item) => (item.location_balances || []).map((loc) => ({
-      ...loc,
-      ItemName: item.ItemName,
-      Brand: item.Brand
-    })))
-    .find((loc) => String(loc.Id) === String(supplyId));
+  const supplyOptions = items.flatMap((item) =>
+    Array.isArray(item.location_balances) && item.location_balances.length > 0
+      ? item.location_balances.map((loc) => ({
+          ...loc,
+          ItemName: item.ItemName,
+          Brand: item.Brand,
+        }))
+      : [item]
+  );
+
+  const selectedSupply = supplyOptions.find((loc) => String(loc.Id) === String(supplyId));
 
   const validate = () => {
     const errs = {};
@@ -141,17 +145,15 @@ const SendSupply = () => {
                 error={!!errors.supplyId} helperText={errors.supplyId}
               >
                 <MenuItem value="" disabled sx={{ fontFamily: font }}>Select a supply item</MenuItem>
-                {items.flatMap((item) =>
-                  (item.location_balances || []).map((loc) => {
-                    const specs = loc.Specifications;
-                    const hasSpecs = specs && specs !== 'N/A' && specs !== 'None';
-                    return (
-                      <MenuItem key={loc.Id} value={loc.Id} sx={{ fontFamily: font }}>
-                        {item.ItemName} {item.Brand && item.Brand !== 'N/A' ? `(${item.Brand})` : ''} {hasSpecs ? `[Specs: ${specs}]` : ''} at {loc.LocationName} — Stock: {loc.Quantity} {loc.Unit || 'Pieces'}
-                      </MenuItem>
-                    );
-                  })
-                )}
+                {supplyOptions.map((loc) => {
+                  const specs = loc.Specifications;
+                  const hasSpecs = specs && specs !== 'N/A' && specs !== 'None';
+                  return (
+                    <MenuItem key={loc.Id} value={loc.Id} sx={{ fontFamily: font }}>
+                      {loc.ItemName} {loc.Brand && loc.Brand !== 'N/A' ? `(${loc.Brand})` : ''} {hasSpecs ? `[Specs: ${specs}]` : ''} — Stock: {loc.Quantity} {loc.Unit || 'Pieces'}
+                    </MenuItem>
+                  );
+                })}
               </TextField>
             </Grid>
 
@@ -171,7 +173,7 @@ const SendSupply = () => {
                 error={!!errors.destination} helperText={errors.destination}
               >
                 <MenuItem value="" disabled sx={{ fontFamily: font }}>Select destination</MenuItem>
-                {LOCATION_OPTIONS.map((s) => (
+                {LOCATION_OPTIONS.filter((s) => s !== DEFAULT_SUPPLIES_LOCATION).map((s) => (
                   <MenuItem key={s} value={s} sx={{ fontFamily: font }}>{s}</MenuItem>
                 ))}
               </TextField>

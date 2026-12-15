@@ -7,13 +7,29 @@ import {
 } from '@mui/material';
 import { useNavigate, useLocation } from 'react-router-dom';
 
-import { THEME, LOCATION_OPTIONS, SECTION_OPTIONS } from '../constants/equipmentConstants';
+import { DEFAULT_EQUIPMENT_LOCATION, THEME, LOCATION_OPTIONS, SECTION_OPTIONS } from '../constants/equipmentConstants';
 import { getAssets, transferAsset } from '../api/equipmentApi';
 
 const font = THEME.font;
 
 // deduplicate destination options
 const DESTINATION_OPTIONS = Array.from(new Set([...LOCATION_OPTIONS, ...SECTION_OPTIONS])).sort();
+
+const resolveDefaultSource = (profile, preferredId = '') => {
+  const balances = profile?.Locations || profile?.location_balances || [];
+  if (preferredId) {
+    const matched = balances.find((l) => String(l.Id) === String(preferredId));
+    if (matched) return matched;
+  }
+  return (
+    balances.find(
+      (l) => (l.LocationName || '').trim().toLowerCase() === DEFAULT_EQUIPMENT_LOCATION.toLowerCase()
+    ) ||
+    balances.find((l) => Number(l.Quantity) > 0) ||
+    balances[0] ||
+    null
+  );
+};
 
 const SendAsset = () => {
   const navigate = useNavigate();
@@ -22,7 +38,6 @@ const SendAsset = () => {
 
   const [items, setItems] = useState([]);
   const [selectedProfileKey, setSelectedProfileKey] = useState('');
-  const [sourceLocationId, setSourceLocationId] = useState('');
   const [destinationLocation, setDestinationLocation] = useState('');
   const [transferQty, setTransferQty] = useState('');
   const [takenBy, setTakenBy] = useState('');
@@ -46,32 +61,34 @@ const SendAsset = () => {
 
         if (preselectedProfileKey) {
           setSelectedProfileKey(preselectedProfileKey);
-          if (preselectedSourceLocationId) {
-            setSourceLocationId(String(preselectedSourceLocationId));
-          }
         }
       } catch (err) {
         setSnackbar({ open: true, message: 'Failed to load asset list.', severity: 'error' });
       }
     };
     fetchItems();
-  }, [loggedInUser, navigate, preselectedProfileKey, preselectedSourceLocationId]);
+  }, [loggedInUser, navigate, preselectedProfileKey]);
 
   const selectedProfile = items.find((i) => i.ProfileKey === selectedProfileKey);
-  const selectedSource = selectedProfile?.Locations.find((l) => String(l.Id) === String(sourceLocationId));
+  const selectedSource = resolveDefaultSource(
+    selectedProfile,
+    selectedProfileKey === preselectedProfileKey ? preselectedSourceLocationId : ''
+  );
 
   // reset fields on profile change
   useEffect(() => {
     if (selectedProfileKey && selectedProfileKey !== preselectedProfileKey) {
-      setSourceLocationId('');
       setTransferQty('');
     }
   }, [selectedProfileKey, preselectedProfileKey]);
 
   const validate = () => {
     const errs = {};
-    if (!selectedProfileKey) errs.selectedProfileKey = 'Please select an asset.';
-    if (!sourceLocationId) errs.sourceLocationId = 'Please select a source location.';
+    if (!selectedProfileKey) {
+      errs.selectedProfileKey = 'Please select an asset.';
+    } else if (!selectedSource) {
+      errs.selectedProfileKey = 'No available stock record found for this asset.';
+    }
     if (!destinationLocation) errs.destinationLocation = 'Please select a destination.';
     if (!takenBy.trim()) errs.takenBy = 'Please enter who is taking the item.';
 
@@ -90,7 +107,6 @@ const SendAsset = () => {
 
   const resetForm = () => {
     setSelectedProfileKey('');
-    setSourceLocationId('');
     setDestinationLocation('');
     setTransferQty('');
     setTakenBy('');
@@ -106,7 +122,7 @@ const SendAsset = () => {
     setSubmitting(true);
     try {
       const qty = Number(transferQty);
-      await transferAsset(Number(sourceLocationId), {
+      await transferAsset(Number(selectedSource.Id), {
         destinationLocation: destinationLocation.trim(),
         quantity: qty,
         user: loggedInUser,
@@ -160,10 +176,14 @@ const SendAsset = () => {
         <Paper elevation={0} sx={{ p: 3, border: '1px solid #e0e0e0', borderRadius: 3 }}>
           <Grid container spacing={2}>
             {/* asset profile */}
-            <Grid size={{ xs: 12, sm: 6, md: 4 }}>
+            <Grid size={{ xs: 12, sm: 6 }}>
               <TextField
                 fullWidth select label="Select Asset Profile *" value={selectedProfileKey}
-                onChange={(e) => setSelectedProfileKey(e.target.value)}
+                onChange={(e) => {
+                  setSelectedProfileKey(e.target.value);
+                  setTransferQty('');
+                  setErrors((prev) => ({ ...prev, selectedProfileKey: '' }));
+                }}
                 error={!!errors.selectedProfileKey} helperText={errors.selectedProfileKey}
               >
                 <MenuItem value="" disabled sx={{ fontFamily: font }}>Select an asset</MenuItem>
@@ -179,33 +199,16 @@ const SendAsset = () => {
               </TextField>
             </Grid>
 
-            {/* source location */}
-            <Grid size={{ xs: 12, sm: 6, md: 4 }}>
-              <TextField
-                fullWidth select label="Source Location *" value={sourceLocationId}
-                onChange={(e) => { setSourceLocationId(e.target.value); setTransferQty(''); }}
-                error={!!errors.sourceLocationId} helperText={errors.sourceLocationId}
-                disabled={!selectedProfileKey}
-              >
-                <MenuItem value="" disabled sx={{ fontFamily: font }}>Select source location</MenuItem>
-                {selectedProfile?.Locations.map((l) => (
-                  <MenuItem key={l.Id} value={String(l.Id)} sx={{ fontFamily: font }}>
-                    {l.LocationName || 'Storage'} — Available: {l.Quantity}
-                  </MenuItem>
-                ))}
-              </TextField>
-            </Grid>
-
             {/* destination */}
-            <Grid size={{ xs: 12, sm: 6, md: 4 }}>
+            <Grid size={{ xs: 12, sm: 6 }}>
               <TextField
                 fullWidth select label="Destination Location / Section *" value={destinationLocation}
                 onChange={(e) => setDestinationLocation(e.target.value)}
                 error={!!errors.destinationLocation} helperText={errors.destinationLocation}
-                disabled={!sourceLocationId}
+                disabled={!selectedSource}
               >
                 <MenuItem value="" disabled sx={{ fontFamily: font }}>Select destination</MenuItem>
-                {DESTINATION_OPTIONS.filter((d) => d !== selectedSource?.LocationName).map((d) => (
+                {DESTINATION_OPTIONS.filter((d) => d !== (selectedSource?.LocationName || DEFAULT_EQUIPMENT_LOCATION)).map((d) => (
                   <MenuItem key={d} value={d} sx={{ fontFamily: font }}>{d}</MenuItem>
                 ))}
               </TextField>
@@ -213,27 +216,27 @@ const SendAsset = () => {
 
             {/* current stock chip */}
             {selectedSource && (
-              <Grid size={{ xs: 12, sm: 6, md: 4 }}>
+              <Grid size={{ xs: 12 }}>
                 <Chip
-                  label={`Current Location Stock: ${selectedSource.Quantity} unit(s) at ${selectedSource.LocationName || 'Storage'}`}
+                  label={`Current Stock: ${selectedSource.Quantity} unit(s)`}
                   sx={{ fontFamily: font, fontWeight: 600, backgroundColor: '#eef0ff', color: THEME.navy }}
                 />
               </Grid>
             )}
 
             {/* transfer quantity */}
-            <Grid size={{ xs: 12, sm: 6, md: 4 }}>
+            <Grid size={{ xs: 12, sm: 6 }}>
               <TextField
                 fullWidth type="number" label="Quantity to Transfer *" value={transferQty}
                 onChange={(e) => setTransferQty(e.target.value)}
                 error={!!errors.transferQty} helperText={errors.transferQty}
-                disabled={!sourceLocationId}
+                disabled={!selectedSource}
                 inputProps={{ min: 1, max: selectedSource?.Quantity }}
               />
             </Grid>
 
             {/* recipient */}
-            <Grid size={{ xs: 12, sm: 6, md: 4 }}>
+            <Grid size={{ xs: 12, sm: 6 }}>
               <TextField
                 fullWidth label="Taken By *" placeholder="Name of person taking the item"
                 value={takenBy} onChange={(e) => setTakenBy(e.target.value)}
@@ -243,7 +246,7 @@ const SendAsset = () => {
             </Grid>
 
             {/* remarks */}
-            <Grid size={{ xs: 12, sm: 6, md: 4 }}>
+            <Grid size={{ xs: 12 }}>
               <TextField
                 fullWidth multiline minRows={2} label="Remarks (optional)" value={remarks}
                 onChange={(e) => setRemarks(e.target.value)}
