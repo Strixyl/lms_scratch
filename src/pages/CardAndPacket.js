@@ -1,5 +1,5 @@
 import {
-  Grid, Box, Typography, TextField, Button, Dialog, DialogTitle, DialogContent, Modal, ToggleButton, ToggleButtonGroup,
+  Grid, Box, Typography, TextField, Button, Dialog, DialogTitle, DialogContent, Modal, ToggleButton, ToggleButtonGroup, Chip, Tooltip, CircularProgress,
 } from "@mui/material";
 import React, { useState, useRef } from "react";
 import Header from '../Components/Header';
@@ -16,14 +16,19 @@ import SaveIcon from '@mui/icons-material/Save';
 import UpdateIcon from '@mui/icons-material/Update';
 import ClearAllIcon from '@mui/icons-material/ClearAll';
 import PrintIcon from '@mui/icons-material/Print';
+import CloseIcon from '@mui/icons-material/Close';
+import CheckCircleOutlineIcon from '@mui/icons-material/CheckCircleOutline';
 import axios from 'axios';
 import { API_BASE_URL } from '../constants/apiConfig';
+import { THEME } from '../constants/themeTokens';
 
 const libraries = ["Elementary School Library", "Henry Luce III Library", "Kindergarten Library", "Junior High School Library", "Law Library", "Senior High School Library", "Theology Library"];
 const sections = ["American Corner", "Archives", "Circulation", "Elementary", "Filipiniana", "General Library", "Graduate Studies Library", "Junior High School", "Kindergarten", "Medicine", "Meyer Asian Collection", "Law", "Library Science Collection", "Periodicals", "Rare Filipiniana", "Reference", "Senior High School", "Serials", "Theology Library", "Thesis Collection"];
+const copyNumbers = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "10"];
 
 export default function CardAndPacket() {
   const [section1, setSection1] = useState(''); const [section2, setSection2] = useState(''); const [section3, setSection3] = useState(''); const [section4, setSection4] = useState('');
+  const [copyNumber1, setCopyNumber1] = useState(''); const [copyNumber2, setCopyNumber2] = useState(''); const [copyNumber3, setCopyNumber3] = useState(''); const [copyNumber4, setCopyNumber4] = useState('');
   const [callNumber1, setCallNumber1] = useState(''); const [callNumber2, setCallNumber2] = useState(''); const [callNumber3, setCallNumber3] = useState(''); const [callNumber4, setCallNumber4] = useState('');
   const [bookTitle1, setBookTitle] = useState(''); const [bookTitle2, setBookTitle2] = useState(''); const [bookTitle3, setBookTitle3] = useState(''); const [bookTitle4, setBookTitle4] = useState('');
   const [selectedLibrary1, setSelectedLibrary1] = useState(''); const [selectedLibrary2, setSelectedLibrary2] = useState(''); const [selectedLibrary3, setSelectedLibrary3] = useState(''); const [selectedLibrary4, setSelectedLibrary4] = useState('');
@@ -37,15 +42,240 @@ export default function CardAndPacket() {
   const [searchQuery, setSearchQuery] = useState('');
   const [searchResults, setSearchResults] = useState([]);
   const [openModal, setOpenModal] = useState(false);
-  const [selectedDocId, setSelectedDocId] = useState(null);
+  const [activeColumn, setActiveColumn] = useState(0);
+  const [columnSources, setColumnSources] = useState([null, null, null, null]);
+  const [isSearching, setIsSearching] = useState(false);
   const [printModalOpen, setPrintModalOpen] = useState(false);
   const [previewSide, setPreviewSide] = useState('front');
   const printRef = useRef();
+  const searchInputRef = useRef(null);
+
+  const hasLoadedSource = columnSources.some(Boolean);
 
   const formatAuthorName = (last, first, mi) => {
     if (!last && !first && !mi) return '';
     if (!first && !mi) return last || '';
     return `${last || ''}${last && first ? ', ' : ''}${first || ''}${mi ? ' ' + mi : ''}`.trim();
+  };
+
+  const extractBookFromEntry = (entry, slot) => ({
+    cardId: entry.CardID,
+    sourceSlot: slot,
+    rawRecord: entry,
+    library: entry[`selectedLibrary${slot}`] || '',
+    section: entry[`section${slot}`] || '',
+    authorName:
+      entry[`authorName${slot}`] ||
+      formatAuthorName(
+        entry[`authorLastName${slot}`],
+        entry[`authorFirstName${slot}`],
+        entry[`authorMiddleInitial${slot}`]
+      ),
+    publisher: entry[`publisherAuthor${slot}`] || '',
+    title: entry[`bookTitle${slot}`] || '',
+    accession: entry[`accessionNumber${slot}`] || '',
+    callNum: entry[`callNumber${slot}`] || '',
+    copyNum: entry[`copyNumber${slot}`] || '',
+    barcode: entry[`barcodeValue${slot}`] || '',
+    isoCode: entry[`isoCodeValue${slot}`] || '',
+  });
+
+  const extractMatchingBooks = (entries, query) => {
+    const normalizedQuery = query.trim().toLowerCase();
+    const matches = [];
+    const seenKeys = new Set();
+
+    entries.forEach((entry) => {
+      let foundInRow = false;
+      for (let slot = 1; slot <= 4; slot++) {
+        const acc = (entry[`accessionNumber${slot}`] || '').trim();
+        const bar = (entry[`barcodeValue${slot}`] || '').trim();
+        if (acc.toLowerCase() === normalizedQuery || bar.toLowerCase() === normalizedQuery) {
+          foundInRow = true;
+          const book = extractBookFromEntry(entry, slot);
+          const dedupeKey = `${entry.CardID}|${book.accession}|${book.title}|${book.callNum}|${book.copyNum}|${book.library}|${book.barcode}`;
+          if (!seenKeys.has(dedupeKey)) {
+            seenKeys.add(dedupeKey);
+            matches.push(book);
+          }
+        }
+      }
+
+      if (!foundInRow) {
+        for (let slot = 1; slot <= 4; slot++) {
+          if (entry[`accessionNumber${slot}`] || entry[`bookTitle${slot}`]) {
+            matches.push(extractBookFromEntry(entry, slot));
+            break;
+          }
+        }
+      }
+    });
+
+    return matches;
+  };
+
+  const getColumnData = (colIndex) => {
+    const allCols = [
+      {
+        library: selectedLibrary1, section: section1, authorName: authorLastName1, publisher: publisherAuthor1,
+        title: bookTitle1, accession: accessionNumber1, callNum: callNumber1, copyNum: copyNumber1, barcode: barcodeValue1, isoCode: isoCodeValue1,
+      },
+      {
+        library: selectedLibrary2, section: section2, authorName: authorLastName2, publisher: publisherAuthor2,
+        title: bookTitle2, accession: accessionNumber2, callNum: callNumber2, copyNum: copyNumber2, barcode: barcodeValue2, isoCode: isoCodeValue2,
+      },
+      {
+        library: selectedLibrary3, section: section3, authorName: authorLastName3, publisher: publisherAuthor3,
+        title: bookTitle3, accession: accessionNumber3, callNum: callNumber3, copyNum: copyNumber3, barcode: barcodeValue3, isoCode: isoCodeValue3,
+      },
+      {
+        library: selectedLibrary4, section: section4, authorName: authorLastName4, publisher: publisherAuthor4,
+        title: bookTitle4, accession: accessionNumber4, callNum: callNumber4, copyNum: copyNumber4, barcode: barcodeValue4, isoCode: isoCodeValue4,
+      },
+    ];
+    return allCols[colIndex];
+  };
+
+  const setColumnData = (colIndex, data) => {
+    const library = data.library || '';
+    const section = data.section || '';
+    const authorName = data.authorName || '';
+    const publisher = data.publisher || '';
+    const title = data.title || '';
+    const accession = data.accession || '';
+    const callNum = data.callNum || '';
+    const copyNum = data.copyNum || '';
+    const barcode = data.barcode || '';
+    const isoCode = data.isoCode || '';
+
+    if (colIndex === 0) {
+      setSelectedLibrary1(library);
+      setSection1(section);
+      setAuthorLastName(authorName);
+      setPublisherAuthor(publisher);
+      setBookTitle(title);
+      setAccessionNumber(accession);
+      setCallNumber1(callNum);
+      setCopyNumber1(copyNum);
+      setBarcodeValue(barcode);
+      setIsoCodeValue(isoCode);
+    } else if (colIndex === 1) {
+      setSelectedLibrary2(library);
+      setSection2(section);
+      setAuthorLastName2(authorName);
+      setPublisherAuthor2(publisher);
+      setBookTitle2(title);
+      setAccessionNumber2(accession);
+      setCallNumber2(callNum);
+      setCopyNumber2(copyNum);
+      setBarcodeValue2(barcode);
+      setIsoCodeValue2(isoCode);
+    } else if (colIndex === 2) {
+      setSelectedLibrary3(library);
+      setSection3(section);
+      setAuthorLastName3(authorName);
+      setPublisherAuthor3(publisher);
+      setBookTitle3(title);
+      setAccessionNumber3(accession);
+      setCallNumber3(callNum);
+      setCopyNumber3(copyNum);
+      setBarcodeValue3(barcode);
+      setIsoCodeValue3(isoCode);
+    } else if (colIndex === 3) {
+      setSelectedLibrary4(library);
+      setSection4(section);
+      setAuthorLastName4(authorName);
+      setPublisherAuthor4(publisher);
+      setBookTitle4(title);
+      setAccessionNumber4(accession);
+      setCallNumber4(callNum);
+      setCopyNumber4(copyNum);
+      setBarcodeValue4(barcode);
+      setIsoCodeValue4(isoCode);
+    }
+  };
+
+  const clearSingleColumn = (colIndex) => {
+    setColumnData(colIndex, {
+      library: '', section: '', authorName: '', publisher: '',
+      title: '', accession: '', callNum: '', copyNum: '', barcode: '', isoCode: '',
+    });
+    setColumnSources((prev) => {
+      const next = [...prev];
+      next[colIndex] = null;
+      return next;
+    });
+  };
+
+  const isColumnPopulated = (colData) =>
+    Boolean(colData.title || colData.accession || colData.authorName || colData.publisher || colData.callNum || colData.copyNum || colData.library || colData.section);
+
+  const buildPayloadFromRecord = (record) => {
+    const payload = {};
+    for (let slot = 1; slot <= 4; slot++) {
+      payload[`selectedLibrary${slot}`] = record[`selectedLibrary${slot}`] || '';
+      payload[`section${slot}`] = record[`section${slot}`] || '';
+      payload[`authorName${slot}`] =
+        record[`authorName${slot}`] ||
+        formatAuthorName(
+          record[`authorLastName${slot}`],
+          record[`authorFirstName${slot}`],
+          record[`authorMiddleInitial${slot}`]
+        );
+      payload[`publisherAuthor${slot}`] = record[`publisherAuthor${slot}`] || '';
+      payload[`bookTitle${slot}`] = record[`bookTitle${slot}`] || '';
+      payload[`accessionNumber${slot}`] = record[`accessionNumber${slot}`] || '';
+      payload[`callNumber${slot}`] = record[`callNumber${slot}`] || '';
+      payload[`copyNumber${slot}`] = record[`copyNumber${slot}`] || '';
+      payload[`barcodeValue${slot}`] = record[`barcodeValue${slot}`] || '';
+      payload[`isoCodeValue${slot}`] = record[`isoCodeValue${slot}`] || '';
+    }
+    return payload;
+  };
+
+  const applyColumnToPayloadSlot = (payload, slot, colData, fallbackLib = '', fallbackSec = '') => {
+    const lib = colData.library || ((colData.accession || colData.title) ? fallbackLib : '');
+    const sec = colData.section || ((colData.accession || colData.title) ? fallbackSec : '');
+    const acc = colData.accession || '';
+    const barcode = colData.barcode || (acc ? `${getBarcodePrefix(lib)}${acc}` : '');
+    const isoCode = colData.isoCode || (lib ? getIsoCode(lib) : '');
+
+    payload[`selectedLibrary${slot}`] = lib;
+    payload[`section${slot}`] = sec;
+    payload[`authorName${slot}`] = colData.authorName || '';
+    payload[`publisherAuthor${slot}`] = colData.publisher || '';
+    payload[`bookTitle${slot}`] = colData.title || '';
+    payload[`accessionNumber${slot}`] = acc;
+    payload[`callNumber${slot}`] = colData.callNum || '';
+    payload[`copyNumber${slot}`] = colData.copyNum || '';
+    payload[`barcodeValue${slot}`] = barcode;
+    payload[`isoCodeValue${slot}`] = isoCode;
+
+    return {
+      ...colData,
+      library: lib,
+      section: sec,
+      accession: acc,
+      copyNum: colData.copyNum || '',
+      barcode,
+      isoCode,
+    };
+  };
+
+  const hasColumnChangedFromRecord = (colData, rawRecord, slot) => {
+    const orig = extractBookFromEntry(rawRecord, slot);
+    return (
+      (colData.library || '').trim() !== (orig.library || '').trim() ||
+      (colData.section || '').trim() !== (orig.section || '').trim() ||
+      (colData.authorName || '').trim() !== (orig.authorName || '').trim() ||
+      (colData.publisher || '').trim() !== (orig.publisher || '').trim() ||
+      (colData.title || '').trim() !== (orig.title || '').trim() ||
+      (colData.accession || '').trim() !== (orig.accession || '').trim() ||
+      (colData.callNum || '').trim() !== (orig.callNum || '').trim() ||
+      (colData.copyNum || '').trim() !== (orig.copyNum || '').trim() ||
+      (colData.barcode || '').trim() !== (orig.barcode || '').trim() ||
+      (colData.isoCode || '').trim() !== (orig.isoCode || '').trim()
+    );
   };
 
   const preparePayload = () => {
@@ -94,7 +324,7 @@ export default function CardAndPacket() {
       bookTitle1, bookTitle2, bookTitle3, bookTitle4,
       accessionNumber1: a1, accessionNumber2: a2, accessionNumber3: a3, accessionNumber4: a4,
       callNumber1, callNumber2, callNumber3, callNumber4,
-      copyNumber1: '', copyNumber2: '', copyNumber3: '', copyNumber4: '',
+      copyNumber1: copyNumber1 || '', copyNumber2: copyNumber2 || '', copyNumber3: copyNumber3 || '', copyNumber4: copyNumber4 || '',
       barcodeValue1: b1, barcodeValue2: b2, barcodeValue3: b3, barcodeValue4: b4,
       isoCodeValue1: iso1, isoCodeValue2: iso2, isoCodeValue3: iso3, isoCodeValue4: iso4,
     };
@@ -118,54 +348,156 @@ export default function CardAndPacket() {
   };
 
   const handleSearch = async () => {
-    if (!searchQuery.trim()) { alert('Enter the accession number!'); return; }
+    const trimmed = searchQuery.trim();
+    if (!trimmed) { alert('Enter the accession number!'); return; }
+    setIsSearching(true);
     try {
       const response = await axios.get(`${API_BASE_URL}/api/card-and-packet/search`, {
-        params: { accessionNumber: searchQuery.trim() }
+        params: { accessionNumber: trimmed }
       });
-      if (response.data.length === 0) { alert('No entries found.'); return; }
-      if (response.data.length === 1) {
-        loadSelectedEntry(response.data[0]);
+      const matches = extractMatchingBooks(response.data || [], trimmed);
+      if (matches.length === 0) {
+        alert('No entries found.');
+        return;
+      }
+      if (matches.length === 1) {
+        loadBookIntoColumn(matches[0], activeColumn);
       } else {
-        setSearchResults(response.data);
+        setSearchResults(matches);
         setOpenModal(true);
       }
     } catch (error) {
       console.error('Error searching:', error);
       alert('An error occurred during search.');
+    } finally {
+      setIsSearching(false);
     }
   };
 
   const handleClose = () => setOpenModal(false);
 
-  const loadSelectedEntry = (entry) => {
-    setSelectedDocId(entry.CardID);
-    setSelectedLibrary1(entry.selectedLibrary1); setSelectedLibrary2(entry.selectedLibrary2); setSelectedLibrary3(entry.selectedLibrary3); setSelectedLibrary4(entry.selectedLibrary4);
-    setSection1(entry.section1); setSection2(entry.section2); setSection3(entry.section3); setSection4(entry.section4);
-    setAuthorLastName(entry.authorName1 || formatAuthorName(entry.authorLastName1, entry.authorFirstName1, entry.authorMiddleInitial1));
-    setAuthorLastName2(entry.authorName2 || formatAuthorName(entry.authorLastName2, entry.authorFirstName2, entry.authorMiddleInitial2));
-    setAuthorLastName3(entry.authorName3 || formatAuthorName(entry.authorLastName3, entry.authorFirstName3, entry.authorMiddleInitial3));
-    setAuthorLastName4(entry.authorName4 || formatAuthorName(entry.authorLastName4, entry.authorFirstName4, entry.authorMiddleInitial4));
-    setPublisherAuthor(entry.publisherAuthor1); setPublisherAuthor2(entry.publisherAuthor2); setPublisherAuthor3(entry.publisherAuthor3); setPublisherAuthor4(entry.publisherAuthor4);
-    setBookTitle(entry.bookTitle1); setBookTitle2(entry.bookTitle2); setBookTitle3(entry.bookTitle3); setBookTitle4(entry.bookTitle4);
-    setAccessionNumber(entry.accessionNumber1); setAccessionNumber2(entry.accessionNumber2); setAccessionNumber3(entry.accessionNumber3); setAccessionNumber4(entry.accessionNumber4);
-    setCallNumber1(entry.callNumber1); setCallNumber2(entry.callNumber2); setCallNumber3(entry.callNumber3); setCallNumber4(entry.callNumber4);
-    setBarcodeValue(entry.barcodeValue1); setBarcodeValue2(entry.barcodeValue2); setBarcodeValue3(entry.barcodeValue3); setBarcodeValue4(entry.barcodeValue4);
-    setIsoCodeValue(entry.isoCodeValue1); setIsoCodeValue2(entry.isoCodeValue2); setIsoCodeValue3(entry.isoCodeValue3); setIsoCodeValue4(entry.isoCodeValue4);
+  const loadBookIntoColumn = (book, targetColIndex = activeColumn) => {
+    setColumnData(targetColIndex, book);
+    setColumnSources((prev) => {
+      const next = [...prev];
+      next[targetColIndex] = {
+        cardId: book.cardId,
+        sourceSlot: book.sourceSlot,
+        rawRecord: book.rawRecord,
+      };
+      return next;
+    });
     setSearchQuery('');
     setTimeout(() => setOpenModal(false), 100);
   };
 
   const handleUpdate = async () => {
-    if (!selectedDocId) { alert('No entry selected to update.'); return; }
+    if (!hasLoadedSource) { alert('No entry selected to update.'); return; }
     try {
-      const payload = preparePayload();
-      await axios.put(`${API_BASE_URL}/api/card-and-packet/${selectedDocId}`, payload);
-      alert('Entry updated successfully.');
-      setSelectedLibrary1(payload.selectedLibrary1); setSection1(payload.section1); setAccessionNumber(payload.accessionNumber1); setBarcodeValue(payload.barcodeValue1); setIsoCodeValue(payload.isoCodeValue1);
-      setSelectedLibrary2(payload.selectedLibrary2); setSection2(payload.section2); setAccessionNumber2(payload.accessionNumber2); setBarcodeValue2(payload.barcodeValue2); setIsoCodeValue2(payload.isoCodeValue2);
-      setSelectedLibrary3(payload.selectedLibrary3); setSection3(payload.section3); setAccessionNumber3(payload.accessionNumber3); setBarcodeValue3(payload.barcodeValue3); setIsoCodeValue3(payload.isoCodeValue3);
-      setSelectedLibrary4(payload.selectedLibrary4); setSection4(payload.section4); setAccessionNumber4(payload.accessionNumber4); setBarcodeValue4(payload.barcodeValue4); setIsoCodeValue4(payload.isoCodeValue4);
+      const groupedByCardId = new Map();
+      const unloadedPopulatedIndices = [];
+
+      for (let i = 0; i < 4; i++) {
+        const source = columnSources[i];
+        const colData = getColumnData(i);
+        if (source) {
+          if (!groupedByCardId.has(source.cardId)) {
+            groupedByCardId.set(source.cardId, {
+              cardId: source.cardId,
+              rawRecord: source.rawRecord,
+              payload: buildPayloadFromRecord(source.rawRecord),
+              slotAssignments: new Map(),
+            });
+          }
+          const group = groupedByCardId.get(source.cardId);
+          const existing = group.slotAssignments.get(source.sourceSlot);
+          const changed = hasColumnChangedFromRecord(colData, source.rawRecord, source.sourceSlot);
+          if (!existing || changed) {
+            group.slotAssignments.set(source.sourceSlot, { colIndex: i, colData });
+          }
+        } else if (isColumnPopulated(colData)) {
+          unloadedPopulatedIndices.push(i);
+        }
+      }
+
+      const normalizedUpdates = new Map();
+      groupedByCardId.forEach((group) => {
+        group.slotAssignments.forEach(({ colIndex, colData }, slot) => {
+          const normalized = applyColumnToPayloadSlot(group.payload, slot, colData);
+          normalizedUpdates.set(colIndex, normalized);
+        });
+      });
+
+      const extraNewColumns = [];
+      const attachedNewSources = new Map();
+
+      if (groupedByCardId.size === 1 && unloadedPopulatedIndices.length > 0) {
+        const onlyGroup = Array.from(groupedByCardId.values())[0];
+        const fallbackLib = selectedLibrary1 || onlyGroup.payload.selectedLibrary1 || '';
+        const fallbackSec = section1 || onlyGroup.payload.section1 || '';
+
+        unloadedPopulatedIndices.forEach((colIndex) => {
+          const targetSlot = colIndex + 1;
+          const slotAlreadyUsed =
+            onlyGroup.slotAssignments.has(targetSlot) ||
+            Boolean(onlyGroup.rawRecord[`bookTitle${targetSlot}`] || onlyGroup.rawRecord[`accessionNumber${targetSlot}`]);
+
+          if (!slotAlreadyUsed) {
+            const colData = getColumnData(colIndex);
+            const normalized = applyColumnToPayloadSlot(onlyGroup.payload, targetSlot, colData, fallbackLib, fallbackSec);
+            normalizedUpdates.set(colIndex, normalized);
+            attachedNewSources.set(colIndex, { cardId: onlyGroup.cardId, sourceSlot: targetSlot });
+          } else {
+            extraNewColumns.push(colIndex);
+          }
+        });
+      } else {
+        unloadedPopulatedIndices.forEach((colIndex) => extraNewColumns.push(colIndex));
+      }
+
+      for (const group of groupedByCardId.values()) {
+        await axios.put(`${API_BASE_URL}/api/card-and-packet/${group.cardId}`, group.payload);
+      }
+
+      if (extraNewColumns.length > 0) {
+        const newPayload = buildPayloadFromRecord({});
+        const fallbackLib = selectedLibrary1 || '';
+        const fallbackSec = section1 || '';
+        extraNewColumns.forEach((colIndex, idx) => {
+          const colData = getColumnData(colIndex);
+          const normalized = applyColumnToPayloadSlot(newPayload, idx + 1, colData, fallbackLib, fallbackSec);
+          normalizedUpdates.set(colIndex, normalized);
+        });
+        await axios.post(`${API_BASE_URL}/api/card-and-packet`, newPayload);
+      }
+
+      normalizedUpdates.forEach((normalized, colIndex) => {
+        setColumnData(colIndex, normalized);
+      });
+
+      setColumnSources((prev) =>
+        prev.map((src, idx) => {
+          if (src && groupedByCardId.has(src.cardId)) {
+            const updatedRecord = { ...src.rawRecord, ...groupedByCardId.get(src.cardId).payload };
+            return { ...src, rawRecord: updatedRecord };
+          }
+          if (attachedNewSources.has(idx)) {
+            const { cardId, sourceSlot } = attachedNewSources.get(idx);
+            const group = groupedByCardId.get(cardId);
+            return { cardId, sourceSlot, rawRecord: { ...group.rawRecord, ...group.payload } };
+          }
+          return src;
+        })
+      );
+
+      const updatedCount = groupedByCardId.size;
+      if (extraNewColumns.length > 0) {
+        alert('Existing entries updated and new column entries saved successfully.');
+      } else if (updatedCount > 1) {
+        alert(`${updatedCount} records updated successfully.`);
+      } else {
+        alert('Entry updated successfully.');
+      }
     } catch (error) {
       if (error.response?.status === 400) {
         alert(error.response.data.message);
@@ -177,7 +509,8 @@ export default function CardAndPacket() {
   };
 
   const handleClear = () => {
-    setSelectedDocId(null);
+    setColumnSources([null, null, null, null]);
+    setActiveColumn(0);
     setSelectedLibrary1(''); setSelectedLibrary2(''); setSelectedLibrary3(''); setSelectedLibrary4('');
     setSection1(''); setSection2(''); setSection3(''); setSection4('');
     setAuthorLastName(''); setAuthorLastName2(''); setAuthorLastName3(''); setAuthorLastName4('');
@@ -185,6 +518,7 @@ export default function CardAndPacket() {
     setBookTitle(''); setBookTitle2(''); setBookTitle3(''); setBookTitle4('');
     setAccessionNumber(''); setAccessionNumber2(''); setAccessionNumber3(''); setAccessionNumber4('');
     setCallNumber1(''); setCallNumber2(''); setCallNumber3(''); setCallNumber4('');
+    setCopyNumber1(''); setCopyNumber2(''); setCopyNumber3(''); setCopyNumber4('');
     setBarcodeValue(''); setBarcodeValue2(''); setBarcodeValue3(''); setBarcodeValue4('');
     setIsoCodeValue(''); setIsoCodeValue2(''); setIsoCodeValue3(''); setIsoCodeValue4('');
     setSearchQuery('');
@@ -561,9 +895,10 @@ export default function CardAndPacket() {
   };
 
   const handleLibraryChange = (event, newValue) => {
-    setSelectedLibrary1(newValue);
-    setIsoCodeValue(getIsoCode(newValue));
-    setBarcodeValue(`${getBarcodePrefix(newValue)}${accessionNumber1}`);
+    const val = newValue || '';
+    setSelectedLibrary1(val);
+    setIsoCodeValue(getIsoCode(val));
+    setBarcodeValue(`${getBarcodePrefix(val)}${accessionNumber1}`);
   };
 
   const handleAccessionNumberChange = (e) => {
@@ -572,57 +907,62 @@ export default function CardAndPacket() {
     setBarcodeValue(`${getBarcodePrefix(selectedLibrary1)}${value}`);
   };
 
-  const handleLibraryChange2 = (e, v) => { setSelectedLibrary2(v); setIsoCodeValue2(getIsoCode(v)); setBarcodeValue2(`${getBarcodePrefix(v)}${accessionNumber2}`); };
-  const handleLibraryChange3 = (e, v) => { setSelectedLibrary3(v); setIsoCodeValue3(getIsoCode(v)); setBarcodeValue3(`${getBarcodePrefix(v)}${accessionNumber3}`); };
-  const handleLibraryChange4 = (e, v) => { setSelectedLibrary4(v); setIsoCodeValue4(getIsoCode(v)); setBarcodeValue4(`${getBarcodePrefix(v)}${accessionNumber4}`); };
+  const handleLibraryChange2 = (e, v) => { const val = v || ''; setSelectedLibrary2(val); setIsoCodeValue2(getIsoCode(val)); setBarcodeValue2(`${getBarcodePrefix(val)}${accessionNumber2}`); };
+  const handleLibraryChange3 = (e, v) => { const val = v || ''; setSelectedLibrary3(val); setIsoCodeValue3(getIsoCode(val)); setBarcodeValue3(`${getBarcodePrefix(val)}${accessionNumber3}`); };
+  const handleLibraryChange4 = (e, v) => { const val = v || ''; setSelectedLibrary4(val); setIsoCodeValue4(getIsoCode(val)); setBarcodeValue4(`${getBarcodePrefix(val)}${accessionNumber4}`); };
   const handleAccessionNumberChange2 = (e) => { const v = e.target.value; setAccessionNumber2(v); setBarcodeValue2(`${getBarcodePrefix(selectedLibrary2 || selectedLibrary1)}${v}`); };
   const handleAccessionNumberChange3 = (e) => { const v = e.target.value; setAccessionNumber3(v); setBarcodeValue3(`${getBarcodePrefix(selectedLibrary3 || selectedLibrary1)}${v}`); };
-  const handleAccessionNumberChange4 = (e) => { const v = e.target.value; setAccessionNumber4(v); setBarcodeValue4(`${getBarcodePrefix(selectedLibrary4 || selectedLibrary1)}${v}`); }; const columns = [
+  const handleAccessionNumberChange4 = (e) => { const v = e.target.value; setAccessionNumber4(v); setBarcodeValue4(`${getBarcodePrefix(selectedLibrary4 || selectedLibrary1)}${v}`); };
+  const columns = [
     {
       label: 'First Column',
       library: selectedLibrary1, setLibrary: handleLibraryChange,
-      section: section1, setSection: (e, v) => setSection1(v),
+      section: section1, setSection: (e, v) => setSection1(v || ''),
       authorName: authorLastName1, setAuthorName: (e) => setAuthorLastName(e.target.value),
       publisher: publisherAuthor1, setPublisher: (e) => setPublisherAuthor(e.target.value),
       title: bookTitle1, setTitle: (e) => setBookTitle(e.target.value),
       accession: accessionNumber1, setAccession: handleAccessionNumberChange,
       callNum: callNumber1, setCallNum: (e) => setCallNumber1(e.target.value),
+      copyNum: copyNumber1, setCopyNum: (val) => setCopyNumber1(val || ''),
       barcode: barcodeValue1, setBarcode: (e) => setBarcodeValue(e.target.value),
       isoCode: isoCodeValue1, setIsoCode: (e) => setIsoCodeValue(e.target.value),
     },
     {
       label: 'Second Column',
       library: selectedLibrary2, setLibrary: handleLibraryChange2,
-      section: section2, setSection: (e, v) => setSection2(v),
+      section: section2, setSection: (e, v) => setSection2(v || ''),
       authorName: authorLastName2, setAuthorName: (e) => setAuthorLastName2(e.target.value),
       publisher: publisherAuthor2, setPublisher: (e) => setPublisherAuthor2(e.target.value),
       title: bookTitle2, setTitle: (e) => setBookTitle2(e.target.value),
       accession: accessionNumber2, setAccession: handleAccessionNumberChange2,
       callNum: callNumber2, setCallNum: (e) => setCallNumber2(e.target.value),
+      copyNum: copyNumber2, setCopyNum: (val) => setCopyNumber2(val || ''),
       barcode: barcodeValue2, setBarcode: (e) => setBarcodeValue2(e.target.value),
       isoCode: isoCodeValue2, setIsoCode: (e) => setIsoCodeValue2(e.target.value),
     },
     {
       label: 'Third Column',
       library: selectedLibrary3, setLibrary: handleLibraryChange3,
-      section: section3, setSection: (e, v) => setSection3(v),
+      section: section3, setSection: (e, v) => setSection3(v || ''),
       authorName: authorLastName3, setAuthorName: (e) => setAuthorLastName3(e.target.value),
       publisher: publisherAuthor3, setPublisher: (e) => setPublisherAuthor3(e.target.value),
       title: bookTitle3, setTitle: (e) => setBookTitle3(e.target.value),
       accession: accessionNumber3, setAccession: handleAccessionNumberChange3,
       callNum: callNumber3, setCallNum: (e) => setCallNumber3(e.target.value),
+      copyNum: copyNumber3, setCopyNum: (val) => setCopyNumber3(val || ''),
       barcode: barcodeValue3, setBarcode: (e) => setBarcodeValue3(e.target.value),
       isoCode: isoCodeValue3, setIsoCode: (e) => setIsoCodeValue3(e.target.value),
     },
     {
       label: 'Fourth Column',
       library: selectedLibrary4, setLibrary: handleLibraryChange4,
-      section: section4, setSection: (e, v) => setSection4(v),
+      section: section4, setSection: (e, v) => setSection4(v || ''),
       authorName: authorLastName4, setAuthorName: (e) => setAuthorLastName4(e.target.value),
       publisher: publisherAuthor4, setPublisher: (e) => setPublisherAuthor4(e.target.value),
       title: bookTitle4, setTitle: (e) => setBookTitle4(e.target.value),
       accession: accessionNumber4, setAccession: handleAccessionNumberChange4,
       callNum: callNumber4, setCallNum: (e) => setCallNumber4(e.target.value),
+      copyNum: copyNumber4, setCopyNum: (val) => setCopyNumber4(val || ''),
       barcode: barcodeValue4, setBarcode: (e) => setBarcodeValue4(e.target.value),
       isoCode: isoCodeValue4, setIsoCode: (e) => setIsoCodeValue4(e.target.value),
     },
@@ -800,89 +1140,247 @@ export default function CardAndPacket() {
         )}
       </Header>
 
-      <Grid container rowSpacing={1} columnSpacing={{ xs: 1, sm: 2, md: 3 }} sx={{ px: { xs: 2, sm: 4, md: 6 }, pt: 2 }}>
-        <Grid item xs={12} md={8} lg={3}>
-          <TextField
-            fullWidth
-            placeholder="Search by Accession Number"
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            onKeyDown={(e) => { if (e.key === 'Enter') handleSearch(); }}
-            variant="outlined"
-            InputProps={{
-              endAdornment: (
-                <InputAdornment position="end">
-                  <IconButton onClick={handleSearch}><SearchIcon /></IconButton>
-                </InputAdornment>
-              )
-            }}
-          />
-        </Grid>
-      </Grid>
+      <Box sx={{ px: { xs: 2, sm: 3, md: 4 }, pt: 2.5 }}>
+        <Box
+          sx={{
+            p: { xs: 2, sm: 2.25 },
+            borderRadius: '14px',
+            bgcolor: THEME.surface.card,
+            border: `1.5px solid ${THEME.surface.borderLight}`,
+            boxShadow: THEME.shadow.card,
+            display: 'flex',
+            flexDirection: { xs: 'column', md: 'row' },
+            alignItems: { xs: 'stretch', md: 'center' },
+            justifyContent: 'space-between',
+            gap: 2,
+          }}
+        >
+          <Box sx={{ flex: '1 1 360px', maxWidth: { md: 460 } }}>
+            <TextField
+              fullWidth
+              size="small"
+              inputRef={searchInputRef}
+              placeholder={`Search Accession No. for Form ${activeColumn + 1} (${columns[activeColumn].label})`}
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              onKeyDown={(e) => { if (e.key === 'Enter') handleSearch(); }}
+              variant="outlined"
+              sx={{
+                '& .MuiOutlinedInput-root': {
+                  borderRadius: '10px',
+                  bgcolor: '#ffffff',
+                  fontFamily: THEME.font.family,
+                  '& fieldset': { borderColor: THEME.surface.border, borderWidth: '1.5px' },
+                  '&:hover fieldset': { borderColor: THEME.brand.primary },
+                  '&.Mui-focused fieldset': { borderColor: THEME.brand.primary, borderWidth: '2px' },
+                },
+              }}
+              InputProps={{
+                endAdornment: (
+                  <InputAdornment position="end">
+                    <Tooltip title={`Search into Form ${activeColumn + 1}`}>
+                      <span>
+                        <IconButton
+                          onClick={handleSearch}
+                          disabled={isSearching}
+                          sx={{ color: THEME.brand.primary }}
+                        >
+                          {isSearching ? <CircularProgress size={20} color="inherit" /> : <SearchIcon />}
+                        </IconButton>
+                      </span>
+                    </Tooltip>
+                  </InputAdornment>
+                )
+              }}
+            />
+          </Box>
+
+          <Box sx={{ display: 'flex', flexDirection: 'column', gap: 0.75, flex: '1 1 auto' }}>
+            <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.25, flexWrap: 'wrap' }}>
+              <Typography
+                variant="caption"
+                sx={{
+                  fontFamily: THEME.font.family,
+                  fontWeight: 700,
+                  color: THEME.text.primary,
+                  textTransform: 'uppercase',
+                  letterSpacing: '0.5px',
+                }}
+              >
+                Target Column:
+              </Typography>
+              <ToggleButtonGroup
+                value={activeColumn}
+                exclusive
+                size="small"
+                onChange={(e, val) => {
+                  if (val !== null) {
+                    setActiveColumn(val);
+                    searchInputRef.current?.focus();
+                  }
+                }}
+                sx={{
+                  flexWrap: 'wrap',
+                  gap: 0.75,
+                  '& .MuiToggleButtonGroup-grouped': {
+                    border: `1.5px solid ${THEME.surface.borderLight} !important`,
+                    borderRadius: '8px !important',
+                    px: 1.5,
+                    py: 0.45,
+                    fontFamily: THEME.font.family,
+                    fontWeight: 600,
+                    fontSize: '0.78rem',
+                    textTransform: 'none',
+                    color: THEME.text.body,
+                    bgcolor: THEME.surface.cardAlt,
+                    '&:hover': { bgcolor: THEME.brand.blueLight, borderColor: `${THEME.brand.primary} !important` },
+                    '&.Mui-selected': {
+                      bgcolor: `${THEME.brand.primary} !important`,
+                      color: '#ffffff !important',
+                      borderColor: `${THEME.brand.primary} !important`,
+                      boxShadow: '0 2px 8px rgba(22, 50, 79, 0.22)',
+                    },
+                  },
+                }}
+              >
+                {columns.map((col, idx) => {
+                  const filled = Boolean(col.accession || col.title);
+                  return (
+                    <ToggleButton key={idx} value={idx}>
+                      <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.7 }}>
+                        <span>Col {idx + 1}</span>
+                        {filled && (
+                          <Box
+                            component="span"
+                            sx={{
+                              width: 7,
+                              height: 7,
+                              borderRadius: '50%',
+                              bgcolor: activeColumn === idx ? THEME.brand.accent : THEME.status.success,
+                              display: 'inline-block',
+                            }}
+                          />
+                        )}
+                      </Box>
+                    </ToggleButton>
+                  );
+                })}
+              </ToggleButtonGroup>
+            </Box>
+            <Typography
+              variant="caption"
+              sx={{ fontFamily: THEME.font.family, color: THEME.text.secondary, fontSize: '0.75rem' }}
+            >
+              Click any column below or pick a column above, then search an accession number to fill only that column (you can search different books or reuse the same accession number).
+            </Typography>
+          </Box>
+        </Box>
+      </Box>
 
       <Modal open={openModal} onClose={handleClose}>
-        <Box sx={{ position: 'absolute', top: '50%', left: '50%', transform: 'translate(-50%, -50%)', width: 450, bgcolor: 'background.paper', border: '2px solid #000', boxShadow: 24, p: 4, borderRadius: 2 }}>
-          <Typography variant="h6" mb={2}>Search Results</Typography>
-          {searchResults.map((result) => {
-            const accs = [result.accessionNumber1, result.accessionNumber2, result.accessionNumber3, result.accessionNumber4].filter(Boolean).join(', ');
-            const title = result.bookTitle1 || result.bookTitle2 || result.bookTitle3 || result.bookTitle4 || `Entry #${result.CardID}`;
-            return (
-              <Box key={result.CardID} sx={{ p: 1.5, border: '1px solid #cbd5e1', borderRadius: 2, mb: 1.5, cursor: 'pointer', '&:hover': { backgroundColor: '#f1f5f9' } }} onClick={() => loadSelectedEntry(result)}>
-                <Typography variant="subtitle2" fontWeight="700" color="#1b365d">{title}</Typography>
-                <Typography variant="body2" color="text.secondary">Acc No(s): {accs || 'N/A'}</Typography>
+        <Box sx={{ position: 'absolute', top: '50%', left: '50%', transform: 'translate(-50%, -50%)', width: { xs: '92%', sm: 480 }, maxHeight: '80vh', display: 'flex', flexDirection: 'column', bgcolor: 'background.paper', border: `2px solid ${THEME.brand.primary}`, boxShadow: 24, p: 3.5, borderRadius: 2.5 }}>
+          <Typography variant="h6" fontWeight={700} color={THEME.brand.primary} sx={{ fontFamily: THEME.font.family, mb: 0.5 }}>
+            Search Results
+          </Typography>
+          <Typography variant="body2" color="text.secondary" sx={{ fontFamily: THEME.font.family, mb: 2 }}>
+            Select an entry to load into <strong>Form {activeColumn + 1} &ndash; {columns[activeColumn].label}</strong>:
+          </Typography>
+          <Box sx={{ overflowY: 'auto', pr: 0.5, mb: 2 }}>
+            {searchResults.map((book, idx) => (
+              <Box
+                key={`${book.cardId}-${book.sourceSlot}-${idx}`}
+                sx={{
+                  p: 1.5,
+                  border: '1px solid #cbd5e1',
+                  borderRadius: 2,
+                  mb: 1.25,
+                  cursor: 'pointer',
+                  transition: 'all 0.15s ease',
+                  '&:hover': { backgroundColor: '#f1f5f9', borderColor: THEME.brand.primary },
+                }}
+                onClick={() => loadBookIntoColumn(book, activeColumn)}
+              >
+                <Typography variant="subtitle2" fontWeight="700" color="#1b365d">
+                  {book.title || `Entry #${book.cardId}`}
+                </Typography>
+                <Typography variant="body2" color="text.secondary">
+                  Acc No: <strong>{book.accession || 'N/A'}</strong>
+                  {book.callNum ? ` • Call No: ${book.callNum}` : ''}
+                </Typography>
+                <Typography variant="caption" color="text.secondary">
+                  {book.library || 'No library'} {book.section ? `— ${book.section}` : ''} (Record #{book.cardId}, Slot {book.sourceSlot})
+                </Typography>
               </Box>
-            );
-          })}
-          <Button variant="contained" onClick={handleClose} sx={{ mt: 1 }}>Close</Button>
+            ))}
+          </Box>
+          <Button variant="contained" onClick={handleClose} sx={{ alignSelf: 'flex-end', bgcolor: THEME.brand.primary }}>Close</Button>
         </Box>
       </Modal>
 
       <Box sx={{ width: '100%', px: { xs: 2, sm: 3, md: 4 }, py: 3, boxSizing: 'border-box' }}>
         <Box sx={{ display: 'flex', gap: { xs: 2, md: 3 }, width: '100%', boxSizing: 'border-box', flexWrap: { xs: 'wrap', md: 'nowrap' } }}>
-          {columns.map((col, i) => (
+          {columns.map((col, i) => {
+            const isActive = activeColumn === i;
+            const colHasData = isColumnPopulated(col);
+            return (
             <Box
               key={i}
+              onClick={() => setActiveColumn(i)}
+              onFocus={() => setActiveColumn(i)}
               sx={{
                 flex: { xs: '1 1 100%', md: '1 1 0px' },
                 minWidth: 0,
-                border: '1.5px solid #cbd5e1',
+                border: isActive ? '2.5px solid #d49f1e' : '1.5px solid #cbd5e1',
                 borderRadius: '16px',
                 bgcolor: '#ffffff',
-                boxShadow: '0 4px 20px rgba(15, 23, 42, 0.06)',
+                boxShadow: isActive
+                  ? '0 0 0 3px rgba(212, 159, 30, 0.22), 0 12px 28px rgba(27, 54, 93, 0.14)'
+                  : '0 4px 20px rgba(15, 23, 42, 0.06)',
                 overflow: 'hidden',
                 display: 'flex',
                 flexDirection: 'column',
-                transition: 'all 0.3s cubic-bezier(0.4, 0, 0.2, 1)',
+                transition: 'all 0.25s cubic-bezier(0.4, 0, 0.2, 1)',
                 '&:hover': {
-                  borderColor: '#94a3b8',
-                  boxShadow: '0 12px 28px rgba(27, 54, 93, 0.12)',
+                  borderColor: isActive ? '#d49f1e' : '#94a3b8',
+                  boxShadow: isActive
+                    ? '0 0 0 3px rgba(212, 159, 30, 0.28), 0 14px 30px rgba(27, 54, 93, 0.16)'
+                    : '0 12px 28px rgba(27, 54, 93, 0.12)',
                   transform: 'translateY(-3px)',
                 },
               }}
             >
               {/* form column header */}
               <Box
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setActiveColumn(i);
+                  searchInputRef.current?.focus();
+                }}
                 sx={{
-                  bgcolor: '#1b365d',
+                  bgcolor: isActive ? '#16324f' : '#1b365d',
                   color: '#ffffff',
-                  px: 2.5,
-                  py: 1.8,
-                  borderBottom: '3.5px solid #d49f1e',
+                  px: 2,
+                  py: 1.6,
+                  borderBottom: isActive ? '4px solid #f69d1b' : '3.5px solid #d49f1e',
                   display: 'flex',
                   alignItems: 'center',
                   justifyContent: 'space-between',
+                  gap: 1,
+                  cursor: 'pointer',
+                  userSelect: 'none',
                 }}
               >
-                <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.2 }}>
+                <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.1, minWidth: 0 }}>
                   <Box
                     sx={{
-                      bgcolor: '#d49f1e',
+                      bgcolor: isActive ? '#f69d1b' : '#d49f1e',
                       color: '#1b365d',
                       fontWeight: 800,
                       fontSize: '0.85rem',
                       borderRadius: '50%',
                       width: 28,
                       height: 28,
+                      flexShrink: 0,
                       display: 'flex',
                       alignItems: 'center',
                       justifyContent: 'center',
@@ -891,9 +1389,60 @@ export default function CardAndPacket() {
                   >
                     {i + 1}
                   </Box>
-                  <Typography variant="subtitle1" sx={{ fontWeight: 700, color: '#ffffff', fontSize: '1rem', letterSpacing: '0.2px' }}>
+                  <Typography variant="subtitle1" noWrap sx={{ fontWeight: 700, color: '#ffffff', fontSize: '0.95rem', letterSpacing: '0.2px' }}>
                     Form {i + 1} &ndash; {col.label}
                   </Typography>
+                </Box>
+                <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5, flexShrink: 0 }}>
+                  {isActive ? (
+                    <Chip
+                      icon={<CheckCircleOutlineIcon sx={{ fontSize: '14px !important', color: '#16324f !important' }} />}
+                      label="Search Target"
+                      size="small"
+                      sx={{
+                        bgcolor: '#f69d1b',
+                        color: '#16324f',
+                        fontWeight: 700,
+                        fontSize: '0.68rem',
+                        height: 22,
+                        fontFamily: THEME.font.family,
+                        '& .MuiChip-label': { px: 0.8 },
+                      }}
+                    />
+                  ) : (
+                    <Chip
+                      label="Select"
+                      size="small"
+                      variant="outlined"
+                      sx={{
+                        color: 'rgba(255,255,255,0.85)',
+                        borderColor: 'rgba(255,255,255,0.35)',
+                        fontWeight: 600,
+                        fontSize: '0.68rem',
+                        height: 22,
+                        fontFamily: THEME.font.family,
+                        '& .MuiChip-label': { px: 0.8 },
+                      }}
+                    />
+                  )}
+                  {colHasData && (
+                    <Tooltip title={`Clear Form ${i + 1}`}>
+                      <IconButton
+                        size="small"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          clearSingleColumn(i);
+                        }}
+                        sx={{
+                          color: 'rgba(255,255,255,0.8)',
+                          p: 0.4,
+                          '&:hover': { color: '#ffffff', bgcolor: 'rgba(255,255,255,0.14)' },
+                        }}
+                      >
+                        <CloseIcon fontSize="small" />
+                      </IconButton>
+                    </Tooltip>
+                  )}
                 </Box>
               </Box>
 
@@ -1068,7 +1617,7 @@ export default function CardAndPacket() {
                         fontSize: '0.75rem',
                       }}
                     >
-                      Accession & Call Number
+                      Accession, Call & Copy Number
                     </Typography>
                   </Box>
 
@@ -1099,7 +1648,35 @@ export default function CardAndPacket() {
                     placeholder="Call Number"
                     margin="dense"
                     variant="outlined"
-                    sx={{ bgcolor: '#ffffff' }}
+                    sx={{ mb: 1.8, bgcolor: '#ffffff' }}
+                  />
+
+                  <Typography fontWeight="600" fontSize="0.82rem" sx={{ color: '#0f172a', mb: 0.5 }}>
+                    Copy Number
+                  </Typography>
+                  <Autocomplete
+                    options={copyNumbers}
+                    freeSolo
+                    value={col.copyNum || ''}
+                    inputValue={col.copyNum || ''}
+                    onChange={(event, newValue) => col.setCopyNum(newValue || '')}
+                    onInputChange={(event, newInputValue, reason) => {
+                      if (reason === 'input' || reason === 'clear') {
+                        col.setCopyNum(newInputValue || '');
+                      }
+                    }}
+                    renderInput={(params) => (
+                      <TextField
+                        {...params}
+                        placeholder="Choose or type copy number (e.g. 1, c.1)"
+                        size="small"
+                        margin="dense"
+                        variant="outlined"
+                        fullWidth
+                        inputProps={{ ...params.inputProps, maxLength: 10 }}
+                        sx={{ bgcolor: '#ffffff' }}
+                      />
+                    )}
                   />
                 </Box>
 
@@ -1162,12 +1739,13 @@ export default function CardAndPacket() {
 
               </Box>
             </Box>
-          ))}
+            );
+          })}
         </Box>
       </Box>
 
       <Grid container spacing={2} sx={{ px: { xs: 2, sm: 4, md: 8, lg: 10 }, pb: { xs: 4, sm: 6, md: 10, lg: 20 }, pt: { xs: 2, sm: 3 } }} justifyContent="center" alignItems="center">
-        {!selectedDocId ? (
+        {!hasLoadedSource ? (
           <Button variant="contained" startIcon={<SaveIcon />} onClick={handleSave} sx={{ mr: 1.5, bgcolor: '#1b365d', '&:hover': { bgcolor: '#0f2444' }, borderRadius: 2.5, px: 3.5, py: 1.2, fontWeight: 700, boxShadow: '0 4px 12px rgba(27, 54, 93, 0.25)' }}>Save Entry</Button>
         ) : (
           <Button variant="contained" startIcon={<UpdateIcon />} onClick={handleUpdate} sx={{ mr: 1.5, bgcolor: '#0288d1', '&:hover': { bgcolor: '#01579b' }, borderRadius: 2.5, px: 3.5, py: 1.2, fontWeight: 700, boxShadow: '0 4px 12px rgba(2, 136, 209, 0.25)' }}>Update Entry</Button>
